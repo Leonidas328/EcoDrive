@@ -50,30 +50,18 @@ class LeaderboardScreen(carContext: CarContext) : Screen(carContext) {
             listBuilder.addItem(row)
         }
 
+        // ListTemplate ActionStrip allows at most 2 actions (1 titled), so cycle filters with a single button.
+        val nextFilter = when (activeFilter) {
+            LeaderboardFilter.ALL -> LeaderboardFilter.FRIENDS
+            LeaderboardFilter.FRIENDS -> LeaderboardFilter.GHOSTS
+            LeaderboardFilter.GHOSTS -> LeaderboardFilter.ALL
+        }
         val actionStrip = ActionStrip.Builder()
             .addAction(
                 Action.Builder()
-                    .setTitle(if (activeFilter == LeaderboardFilter.ALL) "• ALL" else "ALL")
+                    .setTitle(nextFilter.label)
                     .setOnClickListener {
-                        activeFilter = LeaderboardFilter.ALL
-                        invalidate()
-                    }
-                    .build()
-            )
-            .addAction(
-                Action.Builder()
-                    .setTitle(if (activeFilter == LeaderboardFilter.FRIENDS) "• CREW" else "CREW")
-                    .setOnClickListener {
-                        activeFilter = LeaderboardFilter.FRIENDS
-                        invalidate()
-                    }
-                    .build()
-            )
-            .addAction(
-                Action.Builder()
-                    .setTitle(if (activeFilter == LeaderboardFilter.GHOSTS) "• GHOST" else "GHOST")
-                    .setOnClickListener {
-                        activeFilter = LeaderboardFilter.GHOSTS
+                        activeFilter = nextFilter
                         invalidate()
                     }
                     .build()
