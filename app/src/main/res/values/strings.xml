@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EcoDrive</string>
+    <string name="car_app_description">IRL Eco &amp; Smoothness Leaderboard for Android Auto</string>
+</resources>

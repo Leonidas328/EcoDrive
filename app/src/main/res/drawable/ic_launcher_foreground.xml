@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer neon gauge arc -->
+    <path
+        android:pathData="M30,72 A30,30 0 1,1 78,72"
+        android:strokeColor="#00E5FF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <!-- Eco inner arc -->
+    <path
+        android:pathData="M38,68 A22,22 0 1,1 70,68"
+        android:strokeColor="#00E676"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <!-- Needle / boost chevron -->
+    <path
+        android:fillColor="#00E5FF"
+        android:pathData="M54,34 L61,62 L54,56 L47,62 Z" />
+</vector>
