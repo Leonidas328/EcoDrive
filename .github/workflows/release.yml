@@ -2,21 +2,30 @@ name: Release
 
 on:
   push:
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+      - '.github/pull_request_template.md'
+      - '.github/dependabot.yml'
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag name (e.g. v0.1.0)'
-        required: true
-        default: 'v0.1.0'
+        description: 'Optional explicit release tag (leave blank to auto-bump from latest tag)'
+        required: false
+        default: ''
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
   release:
-    name: Build & Publish GitHub Release
+    name: Auto-Version, Build & Publish Release
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -24,25 +33,77 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Resolve release tag
+        id: version
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+            SHOULD_TAG="false"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+            SHOULD_TAG="true"
+          else
+            LAST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+            if [ -z "$LAST_TAG" ]; then
+              TAG="v0.1.0"
+            else
+              BASE="${LAST_TAG#v}"
+              MAJOR=$(echo "$BASE" | cut -d. -f1)
+              MINOR=$(echo "$BASE" | cut -d. -f2)
+              PATCH=$(echo "$BASE" | cut -d. -f3)
+              COMMITS=$(git log "${LAST_TAG}..HEAD" --pretty=format:"%s%n%b")
+
+              if [ -z "$(git log "${LAST_TAG}..HEAD" --oneline)" ]; then
+                echo "skip=true" >> "$GITHUB_OUTPUT"
+                echo "No new commits since ${LAST_TAG}; skipping release."
+                exit 0
+              fi
+
+              if echo "$COMMITS" | grep -qE '^[a-z]+(\([^)]+\))?!:|BREAKING CHANGE'; then
+                MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0
+              elif echo "$COMMITS" | grep -qE '^feat(\([^)]+\))?:'; then
+                MINOR=$((MINOR + 1)); PATCH=0
+              else
+                PATCH=$((PATCH + 1))
+              fi
+              TAG="v${MAJOR}.${MINOR}.${PATCH}"
+            fi
+            SHOULD_TAG="true"
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "should_tag=$SHOULD_TAG" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: $TAG (create tag: $SHOULD_TAG)"
+
       - name: Set up JDK 17
+        if: steps.version.outputs.skip != 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Gradle
+        if: steps.version.outputs.skip != 'true'
         uses: gradle/actions/setup-gradle@v4
 
       - name: Grant execute permission for gradlew
+        if: steps.version.outputs.skip != 'true'
         run: chmod +x gradlew
 
       - name: Run unit tests
+        if: steps.version.outputs.skip != 'true'
         run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Build debug & release APKs
+        if: steps.version.outputs.skip != 'true'
         run: ./gradlew assembleDebug assembleRelease --stacktrace
 
       - name: Optional release signing
+        if: steps.version.outputs.skip != 'true'
         id: sign
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -67,9 +128,10 @@ jobs:
           fi
 
       - name: Stage release artifacts
+        if: steps.version.outputs.skip != 'true'
         run: |
           mkdir -p dist
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          TAG="${{ steps.version.outputs.tag }}"
           cp app/build/outputs/apk/debug/app-debug.apk "dist/EcoDrive-${TAG}-debug.apk"
           if [ "${{ steps.sign.outputs.signed }}" = "true" ]; then
             cp app/build/outputs/apk/release/EcoDrive-release-signed.apk "dist/EcoDrive-${TAG}-release.apk"
@@ -79,17 +141,29 @@ jobs:
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
           ls -lh dist/
 
+      - name: Create and push tag if missing
+        if: steps.version.outputs.skip != 'true' && steps.version.outputs.should_tag == 'true'
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          if ! git rev-parse "$TAG" >/dev/null 2>&1; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "EcoDrive $TAG"
+            git push origin "$TAG"
+          fi
+
       - name: Publish GitHub Release
+        if: steps.version.outputs.skip != 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          name: EcoDrive ${{ github.event.inputs.tag || github.ref_name }}
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: EcoDrive ${{ steps.version.outputs.tag }}
           generate_release_notes: true
           files: |
             dist/*.apk
             dist/SHA256SUMS.txt
           body: |
-            ## EcoDrive ${{ github.event.inputs.tag || github.ref_name }}
+            ## EcoDrive ${{ steps.version.outputs.tag }}
 
             ### Installing on Phone / Android Auto
             - For quick sideloading & testing, install **`EcoDrive-*-debug.apk`** (signed with the standard Android debug key).
