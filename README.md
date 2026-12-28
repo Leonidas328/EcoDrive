@@ -1,5 +1,8 @@
 # EcoDrive
 
+[![CI](https://github.com/Leonidas328/EcoDrive/actions/workflows/ci.yml/badge.svg)](https://github.com/Leonidas328/EcoDrive/actions/workflows/ci.yml)
+[![Release](https://github.com/Leonidas328/EcoDrive/actions/workflows/release.yml/badge.svg)](https://github.com/Leonidas328/EcoDrive/actions/workflows/release.yml)
+
 Gamifying the daily commute directly from your car's dashboard — an **IRL NFS-style Eco & Smoothness leaderboard** built with the **Android for Cars App Library (`androidx.car.app:app:1.7.0`)** and **Jetpack Compose**.
 
 ## What's Built
