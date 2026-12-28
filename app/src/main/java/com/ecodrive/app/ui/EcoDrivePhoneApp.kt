@@ -1,5 +1,12 @@
 package com.ecodrive.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,26 +19,30 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -61,7 +72,17 @@ import com.ecodrive.app.model.LiveRunState
 import com.ecodrive.app.model.RunStatus
 import com.ecodrive.app.model.TripRecord
 import com.ecodrive.app.service.RunController
+import com.ecodrive.app.ui.components.AmbientCockpitBackground
+import com.ecodrive.app.ui.components.DockItem
+import com.ecodrive.app.ui.components.EcoTachometerGauge
+import com.ecodrive.app.ui.components.FloatingGlassDock
+import com.ecodrive.app.ui.components.GhostChaseRibbon
+import com.ecodrive.app.ui.components.LivePulseDot
+import com.ecodrive.app.ui.components.SegmentedTelemetryCard
+import com.ecodrive.app.ui.components.SkewedBadge
+import com.ecodrive.app.ui.components.SlantedPillShape
 import com.ecodrive.app.ui.theme.EcoColors
+import com.ecodrive.app.ui.theme.EcoType
 import kotlinx.coroutines.launch
 
 @Composable
@@ -77,62 +98,69 @@ fun EcoDrivePhoneApp(
     var selectedTab by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
-    Scaffold(
-        containerColor = EcoColors.Obsidian,
-        bottomBar = {
-            NavigationBar(containerColor = EcoColors.Surface) {
-                val items = listOf(
-                    Triple("LIVE HUD", Icons.Default.Speed, 0),
-                    Triple("BOARD", Icons.Default.EmojiEvents, 1),
-                    Triple("PROFILE", Icons.Default.Person, 2)
-                )
-                items.forEach { (label, icon, idx) ->
-                    NavigationBarItem(
-                        selected = selectedTab == idx,
-                        onClick = { selectedTab = idx },
-                        icon = { Icon(icon, contentDescription = label) },
-                        label = { Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = EcoColors.Obsidian,
-                            selectedTextColor = EcoColors.Cyan,
-                            indicatorColor = EcoColors.Cyan,
-                            unselectedIconColor = EcoColors.TextMuted,
-                            unselectedTextColor = EcoColors.TextMuted
-                        )
+    val dynamicAccent = when (runState.feedback) {
+        FeedbackEvent.HARSH_BRAKE, FeedbackEvent.HARD_LAUNCH -> EcoColors.Coral
+        FeedbackEvent.BOOST_READY -> EcoColors.Emerald
+        else -> if (runState.ecoBoostPct >= 75f) EcoColors.Emerald else EcoColors.Cyan
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Shared animated NFS horizon grid background
+        AmbientCockpitBackground(
+            accentColor = if (selectedTab == 0) dynamicAccent else EcoColors.Cyan,
+            isActive = runState.status == RunStatus.ACTIVE
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                modifier = Modifier.weight(1f),
+                label = "tab_content"
+            ) { tab ->
+                when (tab) {
+                    0 -> LiveHudTab(
+                        state = runState,
+                        accent = dynamicAccent,
+                        onToggleRun = { runController.toggleRun() },
+                        onToggleDemo = { runController.setDemoMode(it) }
+                    )
+                    1 -> LeaderboardTab(
+                        entries = leaderboard,
+                        targetRivalId = profile.targetRivalId,
+                        onSelectTarget = { runController.setTargetRival(it) }
+                    )
+                    2 -> ProfileTab(
+                        profile = profile,
+                        trips = trips,
+                        onSaveProfile = { callsign, carName ->
+                            scope.launch {
+                                repository.updateProfile {
+                                    it.copy(
+                                        callsign = callsign.trim().ifBlank { "PLAYER_1" },
+                                        carName = carName.trim().ifBlank { "Daily Commuter" }
+                                    )
+                                }
+                            }
+                        }
                     )
                 }
             }
-        }
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .background(
-                    Brush.verticalGradient(listOf(EcoColors.Obsidian, Color(0xFF0C1628)))
-                )
-        ) {
-            when (selectedTab) {
-                0 -> LiveHudTab(
-                    state = runState,
-                    onToggleRun = { runController.toggleRun() },
-                    onToggleDemo = { runController.setDemoMode(it) }
-                )
-                1 -> LeaderboardTab(
-                    entries = leaderboard,
-                    targetRivalId = profile.targetRivalId,
-                    onSelectTarget = { runController.setTargetRival(it) }
-                )
-                2 -> ProfileTab(
-                    profile = profile,
-                    trips = trips,
-                    onSaveProfile = { callsign, carName ->
-                        scope.launch {
-                            repository.updateProfile {
-                                it.copy(callsign = callsign.trim().ifBlank { "PLAYER_1" }, carName = carName.trim().ifBlank { "Daily Commuter" })
-                            }
-                        }
-                    }
+
+            // Floating glass bottom dock
+            Box(modifier = Modifier.navigationBarsPadding()) {
+                FloatingGlassDock(
+                    items = listOf(
+                        DockItem("LIVE HUD", Icons.Default.Speed),
+                        DockItem("BOARD", Icons.Default.EmojiEvents),
+                        DockItem("DRIVER", Icons.Default.Person)
+                    ),
+                    selectedIndex = selectedTab,
+                    onSelect = { selectedTab = it }
                 )
             }
         }
@@ -142,201 +170,222 @@ fun EcoDrivePhoneApp(
 @Composable
 private fun LiveHudTab(
     state: LiveRunState,
+    accent: Color,
     onToggleRun: () -> Unit,
     onToggleDemo: (Boolean) -> Unit
 ) {
     val isActive = state.status == RunStatus.ACTIVE
-    val accent = when (state.feedback) {
-        FeedbackEvent.HARSH_BRAKE, FeedbackEvent.HARD_LAUNCH -> EcoColors.Coral
-        FeedbackEvent.BOOST_READY -> EcoColors.Emerald
-        else -> if (state.ecoBoostPct >= 75f) EcoColors.Emerald else EcoColors.Cyan
-    }
+    val scroll = rememberScrollState()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .verticalScroll(scroll)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header
+        // Cockpit Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text("ECODRIVE", color = EcoColors.Cyan, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LivePulseDot(
+                        color = if (isActive) accent else EcoColors.TextMuted,
+                        active = isActive
+                    )
+                    Text(
+                        text = "ECODRIVE",
+                        color = EcoColors.TextPrimary,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 3.sp
+                    )
+                    if (state.isDemoMode) {
+                        SkewedBadge("DEMO", EcoColors.Cyan)
+                    }
+                }
                 Text(
-                    if (isActive && state.isDemoMode) "DEMO RUN ACTIVE (DHU SYNCED)"
-                    else if (isActive) "LIVE GPS TELEMETRY"
-                    else "READY FOR ANDROID AUTO",
+                    text = when {
+                        isActive && state.isDemoMode -> "SIMULATED TELEMETRY  •  ANDROID AUTO READY"
+                        isActive -> "LIVE GPS & ACCEL TELEMETRY"
+                        state.status == RunStatus.FINISHED -> "RUN COMPLETE  •  SAVED TO BOARD"
+                        else -> "STANDBY  •  TAP START TO RACE"
+                    },
+                    style = EcoType.LabelTrack,
                     color = EcoColors.TextMuted,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 9.sp
                 )
             }
+
+            // Slanted Rank Plate
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(SlantedPillShape)
                     .background(EcoColors.SurfaceElevated)
-                    .border(1.5.dp, if (state.currentRank <= 3) EcoColors.Emerald else EcoColors.Cyan, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .border(
+                        1.5.dp,
+                        if (state.currentRank <= 3) EcoColors.Emerald else EcoColors.Cyan,
+                        SlantedPillShape
+                    )
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
-                Text(
-                    "#${state.currentRank} / ${state.totalDrivers}",
-                    color = if (state.currentRank <= 3) EcoColors.Emerald else EcoColors.TextPrimary,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 18.sp
-                )
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "#${state.currentRank}",
+                        style = EcoType.DisplayNumeric,
+                        color = if (state.currentRank <= 3) EcoColors.Emerald else EcoColors.TextPrimary,
+                        fontSize = 22.sp
+                    )
+                    Text(
+                        text = "/${state.totalDrivers}",
+                        color = EcoColors.TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 3.dp)
+                    )
+                }
             }
         }
 
-        // Main Score Card (mirrors car screen canvas HUD)
-        Column(
+        // Hero Score Strip + Tachometer Centerpiece
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(EcoColors.Surface)
-                .border(1.5.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(top = 4.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Column {
-                    Text("ECO SCORE", color = EcoColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        "${state.score}",
-                        color = EcoColors.TextPrimary,
-                        fontSize = 54.sp,
-                        fontWeight = FontWeight.Black
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("${state.speedKmh.toInt()}", color = EcoColors.TextPrimary, fontSize = 34.sp, fontWeight = FontWeight.Black)
-                    Text("KM/H", color = EcoColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
-            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                EcoTachometerGauge(
+                    speedKmh = state.speedKmh,
+                    ecoBoostPct = state.ecoBoostPct,
+                    comboMultiplier = state.comboMultiplier,
+                    accentColor = accent,
+                    isActive = isActive,
+                    size = 248.dp
+                )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(accent.copy(alpha = 0.18f))
-                        .border(1.dp, accent, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                // Big Tabular Score directly under the dial
+                Text(
+                    text = "ECO SCORE",
+                    style = EcoType.LabelTrack,
+                    color = EcoColors.TextMuted
+                )
+                Text(
+                    text = "%,d".format(state.score),
+                    style = EcoType.DisplayNumeric,
+                    color = EcoColors.TextPrimary,
+                    fontSize = 48.sp
+                )
+
+                // Animated live event banner
+                AnimatedVisibility(
+                    visible = state.feedback != FeedbackEvent.NONE,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { -it / 2 }
                 ) {
-                    Text(
-                        String.format("COMBO x%.1f", state.comboMultiplier),
+                    SkewedBadge(
+                        text = state.feedback.label,
                         color = accent,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 14.sp
+                        filled = true,
+                        modifier = Modifier.padding(top = 4.dp)
                     )
                 }
-                if (state.feedback != FeedbackEvent.NONE) {
-                    Text(state.feedback.label, color = accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                }
             }
-
-            Spacer(Modifier.height(4.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("ECO BOOST", color = EcoColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text("${state.ecoBoostPct.toInt()}%", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Black)
-            }
-            LinearProgressIndicator(
-                progress = { (state.ecoBoostPct / 100f).coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp)),
-                color = accent,
-                trackColor = EcoColors.SurfaceElevated
-            )
-
-            val gapText = if (state.gapToNextRival > 0) {
-                "-${state.gapToNextRival} pts to ${state.nextRivalCallsign}"
-            } else {
-                "Holding P1 Lead!"
-            }
-            Text(gapText, color = EcoColors.Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
 
-        // Breakdown Bars
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricCard("SMOOTH", "${state.smoothnessPct}%", state.smoothnessPct / 100f, EcoColors.Cyan, Modifier.weight(1f))
-            MetricCard("BRAKE", "${state.brakingPct}%", state.brakingPct / 100f, EcoColors.Emerald, Modifier.weight(1f))
-            MetricCard("STEADY", "${state.consistencyPct}%", state.consistencyPct / 100f, EcoColors.Amber, Modifier.weight(1f))
+        // Ghost Chase Head-to-Head Ribbon
+        GhostChaseRibbon(
+            playerScore = state.score,
+            targetCallsign = state.targetRivalCallsign,
+            targetScore = state.targetRivalScore,
+            accentColor = accent
+        )
+
+        // 3-up GT3 Segmented Telemetry Bars
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SegmentedTelemetryCard("SMOOTH", state.smoothnessPct, EcoColors.Cyan, Modifier.weight(1f))
+            SegmentedTelemetryCard("BRAKE", state.brakingPct, EcoColors.Emerald, Modifier.weight(1f))
+            SegmentedTelemetryCard("STEADY", state.consistencyPct, EcoColors.Amber, Modifier.weight(1f))
         }
 
-        // Demo Mode Toggle Card
+        // Compact Demo Mode Toggle Strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(EcoColors.Surface)
+                .background(EcoColors.SurfaceGlass)
                 .border(1.dp, EcoColors.Border, RoundedCornerShape(14.dp))
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Demo / DHU Simulator Mode", color = EcoColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text("Test the NFS car HUD without driving", color = EcoColors.TextMuted, fontSize = 11.sp)
+                Text(
+                    "DHU / Demo Simulator",
+                    color = EcoColors.TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+                Text(
+                    "Simulated driving physics synced to car screen",
+                    color = EcoColors.TextMuted,
+                    fontSize = 11.sp
+                )
             }
             Switch(
                 checked = state.isDemoMode,
                 onCheckedChange = onToggleDemo,
-                colors = SwitchDefaults.colors(checkedThumbColor = EcoColors.Obsidian, checkedTrackColor = EcoColors.Cyan)
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = EcoColors.VoidBlack,
+                    checkedTrackColor = EcoColors.Cyan,
+                    uncheckedTrackColor = EcoColors.SurfaceElevated
+                )
             )
         }
 
-        Spacer(Modifier.weight(1f))
-
-        Button(
-            onClick = onToggleRun,
+        // Primary Start / Finish Ignition Trigger
+        val ctaBrush = if (isActive) {
+            Brush.horizontalGradient(listOf(EcoColors.Coral, Color(0xFFFF6E40)))
+        } else {
+            Brush.horizontalGradient(listOf(EcoColors.Cyan, EcoColors.Emerald))
+        }
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (isActive) EcoColors.Coral else EcoColors.Emerald,
-                contentColor = EcoColors.Obsidian
-            )
+                .height(56.dp)
+                .clip(SlantedPillShape)
+                .background(ctaBrush)
+                .clickable(onClick = onToggleRun),
+            contentAlignment = Alignment.Center
         ) {
-            Text(
-                if (isActive) "FINISH RUN & SAVE SCORE" else "START ECO RUN",
-                fontWeight = FontWeight.Black,
-                fontSize = 15.sp,
-                letterSpacing = 1.sp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = if (isActive) Icons.Default.Stop else Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = EcoColors.VoidBlack,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = if (isActive) "FINISH RUN & SAVE SCORE" else "IGNITE ECO RUN",
+                    color = EcoColors.VoidBlack,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 14.sp,
+                    letterSpacing = 1.6.sp
+                )
+            }
         }
-    }
-}
-
-@Composable
-private fun MetricCard(label: String, value: String, progress: Float, color: Color, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(EcoColors.Surface)
-            .border(1.dp, EcoColors.Border, RoundedCornerShape(14.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Text(label, color = EcoColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-        Text(value, color = color, fontSize = 20.sp, fontWeight = FontWeight.Black)
-        LinearProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp)),
-            color = color,
-            trackColor = EcoColors.SurfaceElevated
-        )
     }
 }
 
@@ -356,88 +405,170 @@ private fun LeaderboardTab(
         base.sortedByDescending { it.bestScore }.mapIndexed { idx, e -> e.copy(rank = idx + 1) }
     }
     val leaderScore = filtered.firstOrNull()?.bestScore ?: 0
+    val top3 = filtered.take(3)
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Text("IRL LEADERBOARD", color = EcoColors.Cyan, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-        Text("Tap any rival to lock them as your target ghost", color = EcoColors.TextMuted, fontSize = 12.sp)
-        Spacer(Modifier.height(12.dp))
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LeaderboardFilter.entries.forEach { f ->
-                FilterChip(
-                    selected = filter == f,
-                    onClick = { filter = f },
-                    label = { Text(f.label, fontWeight = FontWeight.Bold, fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = EcoColors.Cyan,
-                        selectedLabelColor = EcoColors.Obsidian,
-                        containerColor = EcoColors.Surface,
-                        labelColor = EcoColors.TextMuted
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Column {
+                    Text(
+                        "IRL LEADERBOARD",
+                        color = EcoColors.TextPrimary,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 2.sp
                     )
+                    Text(
+                        "Tap any rival to lock your Ghost Chase target",
+                        color = EcoColors.TextMuted,
+                        fontSize = 11.sp
+                    )
+                }
+                SkewedBadge("SEASON 01", EcoColors.Cyan)
+            }
+        }
+
+        // Skewed Filter Selector Strip
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LeaderboardFilter.entries.forEach { f ->
+                    val selected = filter == f
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(SlantedPillShape)
+                            .background(
+                                if (selected) EcoColors.Cyan else EcoColors.SurfaceGlass
+                            )
+                            .border(
+                                1.dp,
+                                if (selected) EcoColors.Cyan else EcoColors.Border,
+                                SlantedPillShape
+                            )
+                            .clickable { filter = f }
+                            .padding(vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = f.label,
+                            color = if (selected) EcoColors.VoidBlack else EcoColors.TextMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 1.2.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        // Stepped Racing Podium Hero
+        if (top3.size >= 3) {
+            item {
+                PodiumHero(
+                    first = top3[0],
+                    second = top3[1],
+                    third = top3[2],
+                    targetRivalId = targetRivalId,
+                    onSelectTarget = onSelectTarget
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
 
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 16.dp)
-        ) {
-            items(filtered, key = { it.id }) { entry ->
-                val isTarget = entry.id == targetRivalId && !entry.isPlayer
-                val borderColor = when {
-                    entry.isPlayer -> EcoColors.Emerald
-                    isTarget -> EcoColors.Amber
-                    entry.rank == 1 -> EcoColors.Cyan
-                    else -> EcoColors.Border
-                }
-                val gap = leaderScore - entry.bestScore
-                Row(
+        // Full Ranked Rows
+        items(filtered, key = { it.id }) { entry ->
+            val isTarget = entry.id == targetRivalId && !entry.isPlayer
+            val borderColor = when {
+                entry.isPlayer -> EcoColors.Emerald
+                isTarget -> EcoColors.Amber
+                entry.rank == 1 -> EcoColors.Gold
+                entry.rank == 2 -> EcoColors.Silver
+                entry.rank == 3 -> EcoColors.Bronze
+                else -> EcoColors.Border
+            }
+            val gap = leaderScore - entry.bestScore
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (entry.isPlayer) EcoColors.SurfaceElevated else EcoColors.SurfaceGlass)
+                    .border(1.2.dp, borderColor.copy(alpha = if (entry.rank <= 3 || entry.isPlayer || isTarget) 0.9f else 0.5f), RoundedCornerShape(16.dp))
+                    .clickable(enabled = !entry.isPlayer) { onSelectTarget(entry.id) }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (entry.isPlayer) EcoColors.SurfaceElevated else EcoColors.Surface)
-                        .border(1.5.dp, borderColor, RoundedCornerShape(14.dp))
-                        .clickable(enabled = !entry.isPlayer) { onSelectTarget(entry.id) }
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .size(38.dp)
+                        .clip(SlantedPillShape)
+                        .background(borderColor.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         "#${entry.rank}",
-                        color = if (entry.rank <= 3) EcoColors.Cyan else EcoColors.TextMuted,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.width(42.dp)
+                        style = EcoType.DisplayNumeric,
+                        color = if (entry.rank <= 3) borderColor else EcoColors.TextSecondary,
+                        fontSize = 15.sp
                     )
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                entry.callsign,
-                                color = EcoColors.TextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (entry.isPlayer) Badge("YOU", EcoColors.Emerald)
-                            else if (isTarget) Badge("TARGET", EcoColors.Amber)
-                            else if (entry.isGhost) Badge("GHOST", EcoColors.Cyan)
-                        }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Text(
-                            "${entry.carName}  •  Smooth ${entry.smoothnessPct}%  •  Brake ${entry.brakingPct}%",
-                            color = EcoColors.TextMuted,
-                            fontSize = 11.sp
+                            entry.callsign,
+                            color = EcoColors.TextPrimary,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        if (entry.isPlayer) SkewedBadge("YOU", EcoColors.Emerald, filled = true)
+                        else if (isTarget) SkewedBadge("TARGET", EcoColors.Amber)
+                        else if (entry.isGhost) SkewedBadge("GHOST", EcoColors.Cyan)
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("${entry.bestScore}", color = EcoColors.TextPrimary, fontWeight = FontWeight.Black, fontSize = 17.sp)
-                        Text(
-                            if (gap == 0) "LEADER" else "-$gap",
-                            color = if (gap == 0) EcoColors.Emerald else EcoColors.TextMuted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    Text(
+                        "${entry.carName}  •  Smooth ${entry.smoothnessPct}%  •  Brake ${entry.brakingPct}%",
+                        color = EcoColors.TextMuted,
+                        fontSize = 11.sp
+                    )
+                    LinearProgressIndicator(
+                        progress = { (entry.smoothnessPct / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth(0.72f)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                        color = borderColor,
+                        trackColor = EcoColors.VoidBlack
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        "%,d".format(entry.bestScore),
+                        style = EcoType.DisplayNumeric,
+                        color = EcoColors.TextPrimary,
+                        fontSize = 17.sp
+                    )
+                    Text(
+                        if (gap == 0) "LEADER" else "-$gap",
+                        color = if (gap == 0) EcoColors.Emerald else EcoColors.TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black
+                    )
                 }
             }
         }
@@ -445,14 +576,80 @@ private fun LeaderboardTab(
 }
 
 @Composable
-private fun Badge(text: String, color: Color) {
-    Box(
+private fun PodiumHero(
+    first: LeaderboardEntry,
+    second: LeaderboardEntry,
+    third: LeaderboardEntry,
+    targetRivalId: String,
+    onSelectTarget: (String) -> Unit
+) {
+    Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(color.copy(alpha = 0.2f))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Bottom
     ) {
-        Text(text, color = color, fontSize = 9.sp, fontWeight = FontWeight.Black)
+        PodiumSlot(second, EcoColors.Silver, 118.dp, targetRivalId == second.id, Modifier.weight(1f)) {
+            if (!second.isPlayer) onSelectTarget(second.id)
+        }
+        PodiumSlot(first, EcoColors.Gold, 146.dp, targetRivalId == first.id, Modifier.weight(1.1f)) {
+            if (!first.isPlayer) onSelectTarget(first.id)
+        }
+        PodiumSlot(third, EcoColors.Bronze, 108.dp, targetRivalId == third.id, Modifier.weight(1f)) {
+            if (!third.isPlayer) onSelectTarget(third.id)
+        }
+    }
+}
+
+@Composable
+private fun PodiumSlot(
+    entry: LeaderboardEntry,
+    medalColor: Color,
+    height: androidx.compose.ui.unit.Dp,
+    isTarget: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .height(height)
+            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 10.dp, bottomEnd = 10.dp))
+            .background(
+                Brush.verticalGradient(listOf(medalColor.copy(alpha = 0.22f), EcoColors.SurfaceGlass))
+            )
+            .border(
+                width = if (isTarget) 2.dp else 1.dp,
+                color = if (isTarget) EcoColors.Amber else medalColor.copy(alpha = 0.7f),
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 10.dp, bottomEnd = 10.dp)
+            )
+            .clickable(enabled = !entry.isPlayer, onClick = onClick)
+            .padding(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            "#${entry.rank}",
+            style = EcoType.DisplayNumeric,
+            color = medalColor,
+            fontSize = if (entry.rank == 1) 24.sp else 18.sp
+        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                entry.callsign,
+                color = EcoColors.TextPrimary,
+                fontWeight = FontWeight.Black,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "%,d".format(entry.bestScore),
+                style = EcoType.DisplayNumeric,
+                color = medalColor,
+                fontSize = 14.sp
+            )
+        }
     }
 }
 
@@ -465,35 +662,123 @@ private fun ProfileTab(
     var callsign by remember(profile.callsign) { mutableStateOf(profile.callsign) }
     var carName by remember(profile.carName) { mutableStateOf(profile.carName) }
 
+    val level = (profile.totalXp / 1000L).toInt() + 1
+    val xpInLevel = (profile.totalXp % 1000L) / 1000f
+    val tier = when {
+        profile.bestScore >= 9000 -> "APEX LEGEND"
+        profile.bestScore >= 6500 -> "NIGHT ACE"
+        profile.bestScore >= 3500 -> "STREET CRUISER"
+        else -> "ROOKIE DRIVER"
+    }
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp)
     ) {
+        // NFS Driver License Card
         item {
-            Text("DRIVER PROFILE", color = EcoColors.Cyan, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-        }
-        item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard("TOTAL XP", "${profile.totalXp}", 1f, EcoColors.Cyan, Modifier.weight(1f))
-                MetricCard("RUNS", "${profile.totalRuns}", 1f, EcoColors.Emerald, Modifier.weight(1f))
-                MetricCard("BEST PTS", "${profile.bestScore}", 1f, EcoColors.Amber, Modifier.weight(1f))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        Brush.linearGradient(listOf(Color(0xFF132238), Color(0xFF0A101B)))
+                    )
+                    .border(1.5.dp, EcoColors.Cyan.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(listOf(EcoColors.Cyan, EcoColors.Emerald))
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Flag, contentDescription = null, tint = EcoColors.VoidBlack)
+                        }
+                        Column {
+                            Text(
+                                profile.callsign,
+                                color = EcoColors.TextPrimary,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 1.sp
+                            )
+                            Text(profile.carName, color = EcoColors.TextMuted, fontSize = 12.sp)
+                        }
+                    }
+                    SkewedBadge(tier, EcoColors.Emerald)
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("DRIVER LVL $level", style = EcoType.LabelTrack, color = EcoColors.Cyan)
+                        Text("${profile.totalXp} XP", style = EcoType.LabelTrack, color = EcoColors.TextMuted)
+                    }
+                    LinearProgressIndicator(
+                        progress = { xpInLevel.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp)),
+                        color = EcoColors.Cyan,
+                        trackColor = EcoColors.VoidBlack
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LicenseStatTile("BEST SCORE", "%,d".format(profile.bestScore), EcoColors.Amber, Modifier.weight(1f))
+                    LicenseStatTile("RUNS", "${profile.totalRuns}", EcoColors.Emerald, Modifier.weight(1f))
+                    LicenseStatTile("TIER LVL", "$level", EcoColors.Cyan, Modifier.weight(1f))
+                }
             }
         }
+
+        // Garage / Identity Editor
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(EcoColors.Surface)
+                    .background(EcoColors.SurfaceGlass)
                     .border(1.dp, EcoColors.Border, RoundedCornerShape(16.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Text("GARAGE IDENTITY", style = EcoType.LabelTrack, color = EcoColors.TextMuted)
                 OutlinedTextField(
                     value = callsign,
                     onValueChange = { callsign = it },
                     label = { Text("Driver Callsign") },
                     singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = EcoColors.Cyan,
+                        focusedLabelColor = EcoColors.Cyan,
+                        unfocusedBorderColor = EcoColors.Border,
+                        focusedTextColor = EcoColors.TextPrimary,
+                        unfocusedTextColor = EcoColors.TextPrimary
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -501,52 +786,118 @@ private fun ProfileTab(
                     onValueChange = { carName = it },
                     label = { Text("Vehicle Name") },
                     singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = EcoColors.Cyan,
+                        focusedLabelColor = EcoColors.Cyan,
+                        unfocusedBorderColor = EcoColors.Border,
+                        focusedTextColor = EcoColors.TextPrimary,
+                        unfocusedTextColor = EcoColors.TextPrimary
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Button(
                     onClick = { onSaveProfile(callsign, carName) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = EcoColors.Cyan, contentColor = EcoColors.Obsidian)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                    shape = SlantedPillShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EcoColors.Cyan,
+                        contentColor = EcoColors.VoidBlack
+                    )
                 ) {
-                    Text("SAVE PROFILE", fontWeight = FontWeight.Black)
+                    Text("UPDATE LICENSE", fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
                 }
             }
         }
+
         item {
-            Spacer(Modifier.height(4.dp))
-            Text("RECENT RUNS", color = EcoColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("RECENT TELEMETRY RUNS", style = EcoType.LabelTrack, color = EcoColors.TextMuted)
         }
         if (trips.isEmpty()) {
             item {
-                Text("No runs yet. Start a Demo Run on the Live tab or in Android Auto DHU!", color = EcoColors.TextMuted, fontSize = 13.sp)
+                Text(
+                    "No runs logged yet. Ignite a Demo Run on the LIVE HUD tab to appear on the board.",
+                    color = EcoColors.TextMuted,
+                    fontSize = 12.sp
+                )
             }
         } else {
             items(trips, key = { it.id }) { trip ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(EcoColors.Surface)
-                        .border(1.dp, EcoColors.Border, RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(EcoColors.SurfaceGlass)
+                        .border(1.dp, EcoColors.Border, RoundedCornerShape(14.dp))
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text(
-                            "${trip.score} PTS  (#${trip.finalRank})" + if (trip.isPersonalBest) "  •  PB" else "",
-                            color = EcoColors.TextPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            String.format("%.2f km • %ds • Smooth %d%%", trip.distanceKm, trip.durationSec, trip.smoothnessPct),
-                            color = EcoColors.TextMuted,
-                            fontSize = 11.sp
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(SlantedPillShape)
+                                .background(
+                                    if (trip.finalRank <= 3) EcoColors.Emerald.copy(alpha = 0.2f)
+                                    else EcoColors.SurfaceElevated
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "#${trip.finalRank}",
+                                style = EcoType.DisplayNumeric,
+                                color = if (trip.finalRank <= 3) EcoColors.Emerald else EcoColors.TextSecondary,
+                                fontSize = 14.sp
+                            )
+                        }
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    "%,d PTS".format(trip.score),
+                                    style = EcoType.DisplayNumeric,
+                                    color = EcoColors.TextPrimary,
+                                    fontSize = 16.sp
+                                )
+                                if (trip.isPersonalBest) SkewedBadge("PB", EcoColors.Amber, filled = true)
+                            }
+                            Text(
+                                String.format("%.2f km • %ds • Smooth %d%%", trip.distanceKm, trip.durationSec, trip.smoothnessPct),
+                                color = EcoColors.TextMuted,
+                                fontSize = 11.sp
+                            )
+                        }
                     }
-                    Text("+${trip.xpEarned} XP", color = EcoColors.Emerald, fontWeight = FontWeight.Black, fontSize = 13.sp)
+                    Text(
+                        "+${trip.xpEarned} XP",
+                        color = EcoColors.Emerald,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 12.sp
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LicenseStatTile(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(EcoColors.VoidBlack.copy(alpha = 0.55f))
+            .border(1.dp, EcoColors.Border, RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(label, style = EcoType.LabelTrack, color = EcoColors.TextMuted, fontSize = 8.sp)
+        Text(value, style = EcoType.DisplayNumeric, color = color, fontSize = 18.sp)
     }
 }
