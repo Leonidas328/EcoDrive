@@ -62,6 +62,9 @@ dependencies {
     // Wear OS companion Data Layer sync
     implementation(libs.play.services.wearable)
 
+    // Ensure Fragment >= 1.3.0 for registerForActivityResult lint check (overrides older transitive version)
+    implementation(libs.androidx.fragment.ktx)
+
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
