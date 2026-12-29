@@ -92,5 +92,11 @@ data class LiveRunState(
     val isDemoMode: Boolean = true,
     val lastTrip: TripRecord? = null,
     val recentQualityHistory: List<Float> = emptyList(),
-    val harshEventIndices: List<Int> = emptyList()
+    val harshEventIndices: List<Int> = emptyList(),
+    val currentSector: Int = 1,
+    val totalSectors: Int = 4,
+    val sectorDeltaPts: Int = 0,
+    val lastSectorLabel: String = "",
+    val obdRegenKw: Float? = null,
+    val obdBatterySocPct: Float? = null
 )

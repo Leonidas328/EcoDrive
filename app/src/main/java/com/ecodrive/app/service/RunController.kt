@@ -16,7 +16,10 @@ import com.ecodrive.app.model.RunStatus
 import com.ecodrive.app.model.TelemetrySample
 import com.ecodrive.app.model.TripRecord
 import com.ecodrive.app.scoring.EcoScoringEngine
+import com.ecodrive.app.scoring.SectorSplitEngine
 import com.ecodrive.app.scoring.TelemetrySimulator
+import com.ecodrive.app.telemetry.SimulatedObdAdapter
+import com.ecodrive.app.telemetry.VehicleTelemetryAdapter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,7 +40,9 @@ class RunController(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val scoringEngine = EcoScoringEngine()
+    private val sectorEngine = SectorSplitEngine()
     private val simulator = TelemetrySimulator()
+    private val obdAdapter: VehicleTelemetryAdapter = SimulatedObdAdapter()
 
     private val _runState = MutableStateFlow(
         LiveRunState(isDemoMode = repository.profile.value.demoMode)
@@ -89,24 +94,26 @@ class RunController(
             distanceDeltaKm = distKm
         )
         val p = repository.profile.value
-        _runState.value = scoringEngine.onSample(
+        val base = scoringEngine.onSample(
             sample = sample,
             isDemoMode = false,
             rivals = repository.leaderboard.value,
             targetRivalId = p.targetRivalId
         )
+        _runState.value = enrichWithSectorAndObd(base, sample.timestampMs, location.latitude, location.longitude)
     }
 
     fun startRun() {
         stopTelemetry()
         val profile = repository.profile.value
         val nowMs = System.currentTimeMillis()
+        sectorEngine.reset()
         _runState.value = scoringEngine.start(
             nowMs = nowMs,
             isDemoMode = profile.demoMode,
             rivals = repository.leaderboard.value,
             targetRivalId = profile.targetRivalId
-        )
+        ).copy(currentSector = 1, totalSectors = sectorEngine.totalSectors)
         if (profile.demoMode) {
             startDemoTelemetry()
         } else {
@@ -170,14 +177,33 @@ class RunController(
                 delay(500L)
                 val sample = simulator.nextSample(System.currentTimeMillis(), dtSec = 0.5f)
                 val p = repository.profile.value
-                _runState.value = scoringEngine.onSample(
+                val base = scoringEngine.onSample(
                     sample = sample,
                     isDemoMode = true,
                     rivals = repository.leaderboard.value,
                     targetRivalId = p.targetRivalId
                 )
+                _runState.value = enrichWithSectorAndObd(base, sample.timestampMs)
             }
         }
+    }
+
+    private fun enrichWithSectorAndObd(
+        state: LiveRunState,
+        nowMs: Long,
+        latitude: Double? = null,
+        longitude: Double? = null
+    ): LiveRunState {
+        val completed = sectorEngine.onProgress(state.distanceKm, state.score, latitude, longitude)
+        val obd = if (obdAdapter.isConnected) obdAdapter.pollSnapshot(nowMs) else null
+        return state.copy(
+            currentSector = sectorEngine.getCurrentSectorIndex(),
+            totalSectors = sectorEngine.totalSectors,
+            sectorDeltaPts = sectorEngine.liveGhostDelta(),
+            lastSectorLabel = completed?.label ?: _runState.value.lastSectorLabel,
+            obdRegenKw = obd?.regenPowerKw,
+            obdBatterySocPct = obd?.batterySocPct
+        )
     }
 
     @SuppressLint("MissingPermission")

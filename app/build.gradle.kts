@@ -17,6 +17,18 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    flavorDimensions += "platform"
+    productFlavors {
+        create("mobile") {
+            dimension = "platform"
+            minSdk = 26
+        }
+        create("automotive") {
+            dimension = "platform"
+            minSdk = 29
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -55,9 +67,10 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons)
 
-    // Android for Cars App Library (Android Auto projected)
+    // Android for Cars App Library (separate flavors prevent CAR_HARDWARE_MANAGER conflict)
     implementation(libs.androidx.car.app)
-    implementation(libs.androidx.car.app.projected)
+    "mobileImplementation"(libs.androidx.car.app.projected)
+    "automotiveImplementation"(libs.androidx.car.app.automotive)
 
     // Wear OS companion Data Layer sync
     implementation(libs.play.services.wearable)

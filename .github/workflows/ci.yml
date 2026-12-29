@@ -35,7 +35,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest :wear:testDebugUnitTest --stacktrace
+        run: ./gradlew :app:testMobileDebugUnitTest :wear:testDebugUnitTest --stacktrace
 
       - name: Upload test report
         if: always()
@@ -43,8 +43,8 @@ jobs:
         with:
           name: unit-test-report
           path: |
-            app/build/reports/tests/testDebugUnitTest/
-            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testMobileDebugUnitTest/
+            app/build/test-results/testMobileDebugUnitTest/
             wear/build/reports/tests/testDebugUnitTest/
             wear/build/test-results/testDebugUnitTest/
           if-no-files-found: ignore
@@ -70,7 +70,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Android Lint
-        run: ./gradlew :app:lintDebug :wear:lintDebug --stacktrace
+        run: ./gradlew :app:lintMobileDebug :wear:lintDebug --stacktrace
 
       - name: Upload lint report
         if: always()
@@ -78,7 +78,7 @@ jobs:
         with:
           name: android-lint-report
           path: |
-            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-mobileDebug.html
             wear/build/reports/lint-results-debug.html
           if-no-files-found: ignore
           retention-days: 7
@@ -103,14 +103,15 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Assemble debug APKs (Phone + Wear OS)
-        run: ./gradlew :app:assembleDebug :wear:assembleDebug --stacktrace
+      - name: Assemble debug APKs (Phone + AAOS + Wear OS)
+        run: ./gradlew :app:assembleMobileDebug :app:assembleAutomotiveDebug :wear:assembleDebug --stacktrace
 
       - name: Upload debug APKs
         uses: actions/upload-artifact@v4
         with:
           name: EcoDrive-debug-apks
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/mobile/debug/app-mobile-debug.apk
+            app/build/outputs/apk/automotive/debug/app-automotive-debug.apk
             wear/build/outputs/apk/debug/wear-debug.apk
           retention-days: 14

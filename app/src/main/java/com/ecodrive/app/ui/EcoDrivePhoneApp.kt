@@ -282,6 +282,49 @@ private fun LiveDriveScreen(
             accentColor = accent
         )
 
+        // Sector Split + EV Regen Telemetry Strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(EcoColors.Surface)
+                .border(1.dp, EcoColors.Hairline, RoundedCornerShape(16.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("SECTOR", style = EcoType.Label, color = EcoColors.TextMuted, fontSize = 9.sp)
+                Text(
+                    "${state.currentSector}/${state.totalSectors}",
+                    style = EcoType.TelemetryValue,
+                    color = EcoColors.TextPrimary,
+                    fontSize = 15.sp
+                )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("GHOST SPLIT", style = EcoType.Label, color = EcoColors.TextMuted, fontSize = 9.sp)
+                val delta = state.sectorDeltaPts
+                Text(
+                    text = if (delta >= 0) "+$delta" else "$delta",
+                    style = EcoType.TelemetryValue,
+                    color = if (delta >= 0) EcoColors.Mint else EcoColors.Amber,
+                    fontSize = 15.sp
+                )
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("OBD / SOC", style = EcoType.Label, color = EcoColors.TextMuted, fontSize = 9.sp)
+                val socText = state.obdBatterySocPct?.let { "${it.toInt()}%" } ?: "--"
+                val regenText = state.obdRegenKw?.let { if (it > 0f) " +${it.toInt()}kW" else "" } ?: ""
+                Text(
+                    text = "$socText$regenText",
+                    style = EcoType.TelemetryValue,
+                    color = EcoColors.TextSecondary,
+                    fontSize = 15.sp
+                )
+            }
+        }
+
         // Primary Tactile Pill CTA
         Box(
             modifier = Modifier

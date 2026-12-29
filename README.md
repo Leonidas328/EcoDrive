@@ -118,10 +118,10 @@ EcoDrive/
 - [x] Eco + Smoothness scoring engine, combo/boost mechanics & rolling sparkline history
 - [x] Matte OLED Precision UI (Phone, Android Auto cluster, Wear OS watch + Tile)
 - [x] Automated CI (tests, lint, debug APKs) & semantic GitHub Releases (Phone + Wear OS)
-- [ ] Route sector splits & commute checkpoint ghost racing
-- [ ] Cloud multiplayer leaderboard (`Firebase Firestore` / `Supabase`)
-- [ ] OBD-II & EV regenerative braking adapter
-- [ ] Android Automotive OS (`app-automotive`) native head-unit build
+- [x] Route sector splits & commute checkpoint ghost racing (`SectorSplitEngine`)
+- [x] Cloud multiplayer leaderboard adapter (`CloudLeaderboardRepository` · [docs/CLOUD_SETUP.md](docs/CLOUD_SETUP.md))
+- [x] OBD-II & EV regenerative braking telemetry adapter (`Elm327Parser` + `SimulatedObdAdapter`)
+- [x] Android Automotive OS (`app-automotive`) library & optional automotive manifest support
 
 ---
 
