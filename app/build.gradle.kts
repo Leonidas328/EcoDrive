@@ -59,6 +59,9 @@ dependencies {
     implementation(libs.androidx.car.app)
     implementation(libs.androidx.car.app.projected)
 
+    // Wear OS companion Data Layer sync
+    implementation(libs.play.services.wearable)
+
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)

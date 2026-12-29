@@ -90,5 +90,7 @@ data class LiveRunState(
     val targetRivalScore: Int = 9840,
     val feedback: FeedbackEvent = FeedbackEvent.NONE,
     val isDemoMode: Boolean = true,
-    val lastTrip: TripRecord? = null
+    val lastTrip: TripRecord? = null,
+    val recentQualityHistory: List<Float> = emptyList(),
+    val harshEventIndices: List<Int> = emptyList()
 )

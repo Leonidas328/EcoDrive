@@ -2,7 +2,6 @@ package com.ecodrive.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -28,8 +27,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,12 +37,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -52,185 +53,70 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ecodrive.app.ui.theme.EcoColors
+import com.ecodrive.app.ui.theme.EcoFonts
 import com.ecodrive.app.ui.theme.EcoType
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-val SlantedPillShape = GenericShape { size, _ ->
-    val skew = (size.height * 0.24f).coerceAtMost(size.width * 0.14f)
-    moveTo(skew, 0f)
-    lineTo(size.width, 0f)
-    lineTo(size.width - skew, size.height)
-    lineTo(0f, size.height)
-    close()
-}
-
 /**
- * Animated NFS-inspired perspective horizon grid + reactive radial vignette glow.
+ * Clean Polestar / Porsche Track Precision calibrated Eco-Boost ring dial.
+ * Thin 6dp sweep arc, subtle radial tick marks, tabular JetBrains Mono numerals.
  */
 @Composable
-fun AmbientCockpitBackground(
-    accentColor: Color,
-    isActive: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val infinite = rememberInfiniteTransition(label = "cockpit_grid")
-    val gridPhase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isActive) 1500 else 5500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "grid_phase"
-    )
-    val animatedAccent by animateColorAsState(
-        targetValue = accentColor,
-        animationSpec = tween(350),
-        label = "bg_accent"
-    )
-
-    Canvas(modifier = modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-
-        drawRect(
-            brush = Brush.verticalGradient(
-                0f to EcoColors.VoidBlack,
-                0.55f to EcoColors.Obsidian,
-                1f to Color(0xFF0A1424)
-            )
-        )
-
-        // Subtle ambient neon halo behind gauge area
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(animatedAccent.copy(alpha = if (isActive) 0.16f else 0.08f), Color.Transparent),
-                center = Offset(w * 0.5f, h * 0.34f),
-                radius = w * 0.72f
-            ),
-            radius = w * 0.72f,
-            center = Offset(w * 0.5f, h * 0.34f)
-        )
-
-        // Lower horizon perspective lines
-        val horizonY = h * 0.68f
-        val cx = w * 0.5f
-        for (i in -5..5) {
-            val topX = cx + i * (w * 0.045f)
-            val botX = cx + i * (w * 0.22f)
-            drawLine(
-                color = animatedAccent.copy(alpha = 0.09f),
-                start = Offset(topX, horizonY),
-                end = Offset(botX, h),
-                strokeWidth = 1.5f
-            )
-        }
-        val rows = 6
-        for (r in 0..rows) {
-            val t = ((r + gridPhase) / rows).coerceIn(0f, 1f)
-            val eased = t * t
-            val y = horizonY + eased * (h - horizonY)
-            drawLine(
-                color = animatedAccent.copy(alpha = 0.04f + eased * 0.11f),
-                start = Offset(0f, y),
-                end = Offset(w, y),
-                strokeWidth = 1.5f
-            )
-        }
-    }
-}
-
-/**
- * Calibrated Forza x NFS digital Eco-Boost Tachometer gauge.
- */
-@Composable
-fun EcoTachometerGauge(
+fun PrecisionEcoDial(
     speedKmh: Float,
     ecoBoostPct: Float,
     comboMultiplier: Float,
     accentColor: Color,
     isActive: Boolean,
-    size: Dp = 248.dp,
+    size: Dp = 236.dp,
     modifier: Modifier = Modifier
 ) {
     val animatedBoost by animateFloatAsState(
         targetValue = (ecoBoostPct / 100f).coerceIn(0f, 1f),
-        animationSpec = spring(stiffness = Spring.StiffnessLow, dampingRatio = 0.8f),
-        label = "boost_arc"
+        animationSpec = spring(stiffness = Spring.StiffnessLow, dampingRatio = 0.85f),
+        label = "dial_boost"
     )
     val animatedSpeed by animateFloatAsState(
         targetValue = speedKmh.coerceAtLeast(0f),
-        animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
-        label = "speed_num"
+        animationSpec = tween(320, easing = FastOutSlowInEasing),
+        label = "dial_speed"
     )
     val animatedAccent by animateColorAsState(
         targetValue = accentColor,
-        animationSpec = tween(280),
-        label = "gauge_accent"
-    )
-
-    val infinite = rememberInfiniteTransition(label = "pulse_ring")
-    val haloAlpha by infinite.animateFloat(
-        initialValue = 0.22f,
-        targetValue = if (isActive && ecoBoostPct >= 80f) 0.55f else 0.30f,
-        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
-        label = "halo_alpha"
+        animationSpec = tween(300),
+        label = "dial_accent"
     )
 
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokeW = this.size.minDimension * 0.072f
-            val inset = strokeW * 1.45f
-            val arcSize = Size(this.size.width - inset * 2, this.size.height - inset * 2)
-            val topLeft = Offset(inset, inset)
+            val strokeW = 6.dp.toPx()
+            val tickInset = 12.dp.toPx()
+            val arcInset = strokeW / 2f + 1.dp.toPx()
+            val arcSize = Size(this.size.width - arcInset * 2, this.size.height - arcInset * 2)
+            val topLeft = Offset(arcInset, arcInset)
             val cx = this.size.width / 2f
             val cy = this.size.height / 2f
-            val outerR = this.size.minDimension / 2f - strokeW * 0.35f
-            val innerTickR = outerR - strokeW * 0.6f
+            val startDeg = 140f
+            val totalSweep = 260f
 
-            // Inner dark glass bezel
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF152236), EcoColors.Obsidian),
-                    center = Offset(cx, cy),
-                    radius = arcSize.minDimension * 0.5f
-                ),
-                radius = arcSize.minDimension * 0.44f,
-                center = Offset(cx, cy)
-            )
-            drawCircle(
-                color = EcoColors.Border.copy(alpha = 0.6f),
-                radius = arcSize.minDimension * 0.44f,
-                center = Offset(cx, cy),
-                style = Stroke(width = 2f)
-            )
-
-            // Outer calibrated tachometer ticks (36 ticks across 270 deg)
-            val startDeg = 135f
-            val totalSweep = 270f
-            val tickCount = 36
-            for (i in 0..tickCount) {
-                val frac = i.toFloat() / tickCount
-                val angleRad = ((startDeg + frac * totalSweep) * PI / 180.0).toFloat()
-                val isMajor = i % 6 == 0
-                val isLit = frac <= animatedBoost
-                val tickStartR = if (isMajor) innerTickR - 8f else innerTickR
-                val p1 = Offset(cx + cos(angleRad) * tickStartR, cy + sin(angleRad) * tickStartR)
-                val p2 = Offset(cx + cos(angleRad) * outerR, cy + sin(angleRad) * outerR)
-                drawLine(
-                    color = if (isLit) animatedAccent else EcoColors.BorderBright.copy(alpha = 0.55f),
-                    start = p1,
-                    end = p2,
-                    strokeWidth = if (isMajor) 4f else 2f,
-                    cap = StrokeCap.Round
+            // Subtle inner ambient disc glow when active
+            if (isActive) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(animatedAccent.copy(alpha = 0.08f), Color.Transparent),
+                        center = Offset(cx, cy),
+                        radius = this.size.minDimension * 0.45f
+                    ),
+                    radius = this.size.minDimension * 0.45f,
+                    center = Offset(cx, cy)
                 )
             }
 
-            // Track arc
+            // Hairline track ring
             drawArc(
-                color = EcoColors.SurfaceElevated.copy(alpha = 0.9f),
+                color = EcoColors.HairlineStrong.copy(alpha = 0.65f),
                 startAngle = startDeg,
                 sweepAngle = totalSweep,
                 useCenter = false,
@@ -239,27 +125,34 @@ fun EcoTachometerGauge(
                 style = Stroke(width = strokeW, cap = StrokeCap.Round)
             )
 
-            // Soft outer neon halo glow
-            val sweep = totalSweep * animatedBoost
-            if (sweep > 1f) {
-                drawArc(
-                    color = animatedAccent.copy(alpha = haloAlpha),
-                    startAngle = startDeg,
-                    sweepAngle = sweep,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokeW * 1.9f, cap = StrokeCap.Round)
+            // Calibrated inner radial ticks (40 ticks)
+            val outerTickR = this.size.minDimension / 2f - tickInset
+            val ticks = 40
+            for (i in 0..ticks) {
+                val frac = i.toFloat() / ticks
+                val rad = ((startDeg + frac * totalSweep) * PI / 180.0).toFloat()
+                val major = i % 10 == 0
+                val innerR = outerTickR - if (major) 8.dp.toPx() else 4.dp.toPx()
+                val lit = frac <= animatedBoost
+                drawLine(
+                    color = when {
+                        lit && major -> animatedAccent
+                        lit -> animatedAccent.copy(alpha = 0.65f)
+                        major -> EcoColors.TextMuted.copy(alpha = 0.55f)
+                        else -> EcoColors.HairlineStrong.copy(alpha = 0.45f)
+                    },
+                    start = Offset(cx + cos(rad) * innerR, cy + sin(rad) * innerR),
+                    end = Offset(cx + cos(rad) * outerTickR, cy + sin(rad) * outerTickR),
+                    strokeWidth = if (major) 1.8.dp.toPx() else 1.dp.toPx(),
+                    cap = StrokeCap.Round
                 )
-                // Active boost sweep arc with gradient
+            }
+
+            // Active sweep arc
+            val sweep = totalSweep * animatedBoost
+            if (sweep > 0.5f) {
                 drawArc(
-                    brush = Brush.sweepGradient(
-                        0.0f to EcoColors.Cyan,
-                        0.45f to EcoColors.Emerald,
-                        0.75f to animatedAccent,
-                        1.0f to EcoColors.Cyan,
-                        center = Offset(cx, cy)
-                    ),
+                    color = animatedAccent,
                     startAngle = startDeg,
                     sweepAngle = sweep,
                     useCenter = false,
@@ -268,76 +161,164 @@ fun EcoTachometerGauge(
                     style = Stroke(width = strokeW, cap = StrokeCap.Round)
                 )
 
-                // Glowing tip node
+                // Crisp precision tip indicator dot
                 val tipRad = ((startDeg + sweep) * PI / 180.0).toFloat()
                 val arcR = arcSize.width / 2f
                 val tip = Offset(cx + cos(tipRad) * arcR, cy + sin(tipRad) * arcR)
-                drawCircle(color = Color.White, radius = strokeW * 0.34f, center = tip)
+                drawCircle(color = animatedAccent.copy(alpha = 0.3f), radius = 8.dp.toPx(), center = tip)
+                drawCircle(color = EcoColors.TextPrimary, radius = 3.5.dp.toPx(), center = tip)
             }
         }
 
-        // Center Speed + Combo readout
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = "ECO BOOST ${(ecoBoostPct).toInt()}%",
-                style = EcoType.LabelTrack,
-                color = animatedAccent,
-                fontSize = 9.sp
+                text = "KM/H",
+                style = EcoType.Label,
+                color = EcoColors.TextMuted,
+                fontSize = 10.sp
             )
             Text(
                 text = "${animatedSpeed.toInt()}",
-                style = EcoType.DisplayNumeric,
+                style = EcoType.TelemetryValue,
                 color = EcoColors.TextPrimary,
-                fontSize = 62.sp
+                fontSize = 68.sp
             )
-            Text(
-                text = "KM/H",
-                style = EcoType.LabelTrack,
-                color = EcoColors.TextMuted,
-                fontSize = 11.sp
-            )
-            Spacer(Modifier.height(8.dp))
-            SkewedBadge(
-                text = String.format("x%.1f COMBO", comboMultiplier),
-                color = animatedAccent
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StatusTag(
+                    text = String.format("x%.1f", comboMultiplier),
+                    color = animatedAccent
+                )
+                Text(
+                    text = "BOOST ${ecoBoostPct.toInt()}%",
+                    fontFamily = EcoFonts.Mono,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 11.sp,
+                    color = EcoColors.TextSecondary
+                )
+            }
         }
     }
 }
 
 /**
- * Skewed parallelogram racing badge (NFS style).
+ * Real-time rolling cubic Bezier telemetry sparkline (Whoop / Porsche Track Precision style).
  */
 @Composable
-fun SkewedBadge(
-    text: String,
-    color: Color,
-    filled: Boolean = false,
+fun LiveTelemetrySparkline(
+    samples: List<Float>,
+    harshIndices: List<Int>,
+    accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    val displayData = if (samples.size >= 2) samples else List(16) { 0.72f }
+
+    Column(
         modifier = modifier
-            .clip(SlantedPillShape)
-            .background(if (filled) color else color.copy(alpha = 0.16f))
-            .border(1.dp, color.copy(alpha = if (filled) 1f else 0.7f), SlantedPillShape)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        contentAlignment = Alignment.Center
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(EcoColors.Surface)
+            .border(1.dp, EcoColors.Hairline, RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = text,
-            color = if (filled) EcoColors.VoidBlack else color,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 1.sp
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("SMOOTHNESS CURVE", style = EcoType.Label, color = EcoColors.TextMuted, fontSize = 10.sp)
+            val latestPct = ((displayData.lastOrNull() ?: 0f) * 100).toInt()
+            Text(
+                text = if (samples.size >= 2) "$latestPct%" else "READY",
+                fontFamily = EcoFonts.Mono,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                color = if (samples.size >= 2) accentColor else EcoColors.TextMuted
+            )
+        }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+        ) {
+            val w = size.width
+            val h = size.height
+            val padY = 6.dp.toPx()
+            val usableH = h - padY * 2
+
+            // Dashed 80% target reference line
+            val refY = padY + usableH * 0.2f
+            drawLine(
+                color = EcoColors.HairlineStrong.copy(alpha = 0.7f),
+                start = Offset(0f, refY),
+                end = Offset(w, refY),
+                strokeWidth = 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
+            )
+
+            val stepX = w / (displayData.size - 1).coerceAtLeast(1)
+            val points = displayData.mapIndexed { idx, value ->
+                val x = idx * stepX
+                val y = padY + usableH * (1f - value.coerceIn(0f, 1f))
+                Offset(x, y)
+            }
+
+            val linePath = Path().apply {
+                moveTo(points.first().x, points.first().y)
+                for (i in 1 until points.size) {
+                    val prev = points[i - 1]
+                    val curr = points[i]
+                    val midX = (prev.x + curr.x) / 2f
+                    cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+                }
+            }
+
+            val fillPath = Path().apply {
+                addPath(linePath)
+                lineTo(points.last().x, h)
+                lineTo(points.first().x, h)
+                close()
+            }
+
+            val lineColor = if (samples.size >= 2) accentColor else EcoColors.HairlineStrong
+            drawPath(
+                path = fillPath,
+                brush = Brush.verticalGradient(
+                    0f to lineColor.copy(alpha = if (samples.size >= 2) 0.22f else 0.08f),
+                    1f to Color.Transparent
+                )
+            )
+            drawPath(
+                path = linePath,
+                color = lineColor,
+                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+            )
+
+            // Harsh brake / launch event markers
+            if (samples.size >= 2) {
+                harshIndices.forEach { idx ->
+                    val pt = points.getOrNull(idx) ?: return@forEach
+                    drawCircle(color = EcoColors.Coral.copy(alpha = 0.28f), radius = 6.dp.toPx(), center = pt)
+                    drawCircle(color = EcoColors.Coral, radius = 3.dp.toPx(), center = pt)
+                }
+                // Live head dot
+                val head = points.last()
+                drawCircle(color = EcoColors.VoidBlack, radius = 5.dp.toPx(), center = head)
+                drawCircle(color = lineColor, radius = 3.5.dp.toPx(), center = head)
+            }
+        }
     }
 }
 
 /**
- * Horizontal Ghost Chase ribbon comparing your live score against the locked target rival.
+ * Clean F1 / Strava-style hairline live segment chase bar.
  */
 @Composable
-fun GhostChaseRibbon(
+fun GhostChaseStrip(
     playerScore: Int,
     targetCallsign: String,
     targetScore: Int,
@@ -346,144 +327,161 @@ fun GhostChaseRibbon(
 ) {
     val maxScore = maxOf(targetScore, playerScore, 1000)
     val playerFrac by animateFloatAsState(
-        targetValue = (playerScore.toFloat() / maxScore).coerceIn(0.03f, 0.97f),
+        targetValue = (playerScore.toFloat() / maxScore).coerceIn(0.02f, 0.98f),
         animationSpec = spring(stiffness = Spring.StiffnessLow),
-        label = "player_pos"
+        label = "chase_pos"
     )
-    val rivalFrac = (targetScore.toFloat() / maxScore).coerceIn(0.08f, 0.97f)
+    val rivalFrac = (targetScore.toFloat() / maxScore).coerceIn(0.08f, 0.98f)
     val gap = targetScore - playerScore
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(EcoColors.SurfaceGlass)
-            .border(1.dp, EcoColors.Border, RoundedCornerShape(16.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .background(EcoColors.Surface)
+            .border(1.dp, EcoColors.Hairline, RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("GHOST CHASE", style = EcoType.LabelTrack, color = EcoColors.TextMuted)
             Text(
-                text = if (gap > 0) "-$gap PTS TO $targetCallsign" else "AHEAD OF $targetCallsign!",
-                color = if (gap > 0) EcoColors.Amber else EcoColors.Emerald,
+                text = "TARGET • $targetCallsign",
+                style = EcoType.Label,
+                color = EcoColors.TextMuted,
+                fontSize = 10.sp
+            )
+            Text(
+                text = if (gap > 0) "-%,d PTS".format(gap) else "LEADING",
+                fontFamily = EcoFonts.Mono,
+                fontWeight = FontWeight.Bold,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 0.5.sp
+                color = if (gap > 0) EcoColors.Amber else EcoColors.Mint
             )
         }
 
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(22.dp)
+                .height(14.dp)
         ) {
-            val trackY = size.height / 2f
-            val trackH = 8.dp.toPx()
+            val midY = size.height / 2f
+            val h = 4.dp.toPx()
 
-            // Base track ribbon
             drawRoundRect(
-                color = EcoColors.SurfaceElevated,
-                topLeft = Offset(0f, trackY - trackH / 2f),
-                size = Size(size.width, trackH),
-                cornerRadius = CornerRadius(trackH / 2f)
+                color = EcoColors.HairlineStrong,
+                topLeft = Offset(0f, midY - h / 2f),
+                size = Size(size.width, h),
+                cornerRadius = CornerRadius(h / 2f)
             )
-            // Player filled trail
             drawRoundRect(
-                brush = Brush.horizontalGradient(listOf(EcoColors.Cyan, accentColor)),
-                topLeft = Offset(0f, trackY - trackH / 2f),
-                size = Size(size.width * playerFrac, trackH),
-                cornerRadius = CornerRadius(trackH / 2f)
+                color = accentColor,
+                topLeft = Offset(0f, midY - h / 2f),
+                size = Size(size.width * playerFrac, h),
+                cornerRadius = CornerRadius(h / 2f)
             )
-            // Target ghost marker
-            val rivalX = size.width * rivalFrac
-            drawCircle(
-                color = EcoColors.Amber.copy(alpha = 0.35f),
-                radius = 10.dp.toPx(),
-                center = Offset(rivalX, trackY)
-            )
-            drawCircle(
+            // Rival tick
+            val rx = size.width * rivalFrac
+            drawLine(
                 color = EcoColors.Amber,
-                radius = 5.5.dp.toPx(),
-                center = Offset(rivalX, trackY)
+                start = Offset(rx, 0f),
+                end = Offset(rx, size.height),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round
             )
-            // Player live marker
-            val playerX = size.width * playerFrac
-            drawCircle(
-                color = accentColor.copy(alpha = 0.4f),
-                radius = 10.dp.toPx(),
-                center = Offset(playerX, trackY)
-            )
-            drawCircle(
-                color = Color.White,
-                radius = 5.dp.toPx(),
-                center = Offset(playerX, trackY)
-            )
+            // Player marker
+            drawCircle(color = EcoColors.TextPrimary, radius = 4.5.dp.toPx(), center = Offset(size.width * playerFrac, midY))
         }
     }
 }
 
-/**
- * 10-segment LED cockpit telemetry bar (GT3 / NFS style).
- */
 @Composable
-fun SegmentedTelemetryCard(
-    label: String,
-    pct: Int,
+fun StatusTag(
+    text: String,
     color: Color,
+    filled: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val activeSegments = ((pct.coerceIn(0, 100) / 100f) * 10).toInt()
-    Column(
+    Box(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(EcoColors.SurfaceGlass)
-            .border(1.dp, EcoColors.Border, RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (filled) color else color.copy(alpha = 0.14f))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Text(label, style = EcoType.LabelTrack, color = EcoColors.TextMuted, fontSize = 9.sp)
-            Text(
-                "$pct%",
-                style = EcoType.DisplayNumeric,
-                color = color,
-                fontSize = 18.sp
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            for (i in 1..10) {
-                val lit = i <= activeSegments
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(7.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(if (lit) color else EcoColors.SurfaceElevated)
-                )
-            }
-        }
+        Text(
+            text = text,
+            fontFamily = EcoFonts.Mono,
+            color = if (filled) EcoColors.VoidBlack else color,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.6.sp
+        )
     }
 }
 
-/**
- * Floating obsidian glass bottom navigation dock.
- */
+@Composable
+fun AvatarMonogram(
+    name: String,
+    tint: Color,
+    size: Dp = 38.dp,
+    modifier: Modifier = Modifier
+) {
+    val initials = name.trim().take(2).uppercase().ifBlank { "DR" }
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(tint.copy(alpha = 0.14f))
+            .border(1.dp, tint.copy(alpha = 0.4f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = initials,
+            fontFamily = EcoFonts.Display,
+            fontWeight = FontWeight.Bold,
+            fontSize = (size.value * 0.34f).sp,
+            color = tint
+        )
+    }
+}
+
+@Composable
+fun MinimalInputRow(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(label, style = EcoType.Label, color = EcoColors.TextMuted, fontSize = 10.sp)
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = EcoType.Body.copy(
+                color = EcoColors.TextPrimary,
+                fontWeight = FontWeight.Medium,
+                fontSize = 15.sp
+            ),
+            cursorBrush = SolidColor(EcoColors.Mint),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
 data class DockItem(val label: String, val icon: ImageVector)
 
 @Composable
-fun FloatingGlassDock(
+fun MinimalCapsuleDock(
     items: List<DockItem>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
@@ -492,65 +490,56 @@ fun FloatingGlassDock(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 14.dp)
-            .shadow(16.dp, RoundedCornerShape(28.dp))
-            .clip(RoundedCornerShape(28.dp))
-            .background(Color(0xEB0D1422))
-            .border(1.dp, EcoColors.BorderBright.copy(alpha = 0.7f), RoundedCornerShape(28.dp))
-            .padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(horizontal = 24.dp, vertical = 14.dp)
+            .clip(RoundedCornerShape(32.dp))
+            .background(EcoColors.SurfaceGlass)
+            .border(1.dp, EcoColors.HairlineStrong, RoundedCornerShape(32.dp))
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         items.forEachIndexed { idx, item ->
             val selected = idx == selectedIndex
-            Row(
+            Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(
-                        if (selected) Brush.horizontalGradient(listOf(EcoColors.Cyan, EcoColors.Emerald))
-                        else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) { onSelect(idx) }
-                    .padding(vertical = 11.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
                     imageVector = item.icon,
                     contentDescription = item.label,
-                    tint = if (selected) EcoColors.VoidBlack else EcoColors.TextMuted,
-                    modifier = Modifier.size(18.dp)
+                    tint = if (selected) EcoColors.TextPrimary else EcoColors.TextMuted,
+                    modifier = Modifier.size(20.dp)
                 )
-                if (selected) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = item.label,
-                        color = EcoColors.VoidBlack,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.8.sp
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .size(width = if (selected) 16.dp else 4.dp, height = 3.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) EcoColors.Mint else Color.Transparent)
+                )
             }
         }
     }
 }
 
 @Composable
-fun LivePulseDot(color: Color, active: Boolean) {
-    val infinite = rememberInfiniteTransition(label = "dot_pulse")
+fun LiveIndicatorDot(color: Color, active: Boolean) {
+    val infinite = rememberInfiniteTransition(label = "live_dot")
     val alpha by infinite.animateFloat(
         initialValue = if (active) 0.35f else 0.7f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
-        label = "dot_alpha"
+        animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
+        label = "live_dot_alpha"
     )
     Box(
         modifier = Modifier
-            .size(9.dp)
+            .size(7.dp)
             .clip(CircleShape)
             .background(color.copy(alpha = alpha))
     )

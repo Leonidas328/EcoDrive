@@ -69,5 +69,7 @@ class EcoScoringEngineTest {
         assertEquals(FeedbackEvent.HARSH_BRAKE, afterBrake.feedback)
         assertTrue("Combo should drop after harsh brake", afterBrake.comboMultiplier < beforeBrake.comboMultiplier)
         assertTrue("Boost should drop after harsh brake", afterBrake.ecoBoostPct < beforeBrake.ecoBoostPct)
+        assertTrue("Sparkline history should record samples", afterBrake.recentQualityHistory.isNotEmpty())
+        assertTrue("Harsh event index should be recorded", afterBrake.harshEventIndices.isNotEmpty())
     }
 }

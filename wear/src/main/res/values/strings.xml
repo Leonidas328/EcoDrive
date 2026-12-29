@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EcoDrive</string>
+    <string name="tile_label">EcoDrive Rank</string>
+    <string name="tile_description">Live IRL Eco rank, score, and quick launch</string>
+</resources>

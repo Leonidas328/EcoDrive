@@ -36,6 +36,8 @@ class EcoScoringEngine {
     private var feedbackTtlSec: Float = 0f
 
     private var lastSpeedKmh: Float = 0f
+    private val qualityHistory = ArrayDeque<Float>()
+    private val harshHistory = ArrayDeque<Boolean>()
 
     fun start(nowMs: Long, isDemoMode: Boolean, rivals: List<LeaderboardEntry>, targetRivalId: String): LiveRunState {
         lastSample = null
@@ -53,6 +55,8 @@ class EcoScoringEngine {
         feedback = FeedbackEvent.NONE
         feedbackTtlSec = 0f
         lastSpeedKmh = 0f
+        qualityHistory.clear()
+        harshHistory.clear()
         return buildState(RunStatus.ACTIVE, nowMs, isDemoMode, rivals, targetRivalId)
     }
 
@@ -147,6 +151,12 @@ class EcoScoringEngine {
 
         // Tick points: eco quality * speed factor (capped at safe cruise) * combo multiplier
         val compositeQuality = (smoothQuality * 0.4 + brakeQuality * 0.35 + steadyQuality * 0.25) / 100.0
+        qualityHistory.addLast(compositeQuality.toFloat().coerceIn(0f, 1f))
+        harshHistory.addLast(isHarshBrake || isHardLaunch)
+        if (qualityHistory.size > MAX_HISTORY_SAMPLES) {
+            qualityHistory.removeFirst()
+            harshHistory.removeFirst()
+        }
         val movingBonus = if (sample.speedKmh >= 8f) 1.0 else 0.2
         val boostBonus = if (ecoBoostPct >= 80f) 1.25 else 1.0
         val pointsDelta = compositeQuality * movingBonus * boostBonus * comboMultiplier * dtSec * BASE_PTS_PER_SEC
@@ -231,7 +241,9 @@ class EcoScoringEngine {
             targetRivalCallsign = target?.callsign ?: "ViperZero",
             targetRivalScore = target?.bestScore ?: 9840,
             feedback = feedback,
-            isDemoMode = isDemoMode
+            isDemoMode = isDemoMode,
+            recentQualityHistory = qualityHistory.toList(),
+            harshEventIndices = harshHistory.mapIndexedNotNull { idx, harsh -> if (harsh) idx else null }
         )
     }
 
@@ -240,6 +252,7 @@ class EcoScoringEngine {
         const val MODERATE_ACCEL_MS2 = 1.6f
         const val HARSH_BRAKE_MS2 = 3.2f
         const val MODERATE_BRAKE_MS2 = 1.8f
+        const val MAX_HISTORY_SAMPLES = 32
         private const val BASE_PTS_PER_SEC = 42.0
     }
 }

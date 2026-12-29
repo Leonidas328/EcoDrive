@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "EcoDrive"
-include(":app")
+include(":app", ":wear")

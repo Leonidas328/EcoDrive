@@ -2,11 +2,9 @@ package com.ecodrive.app.car
 
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -18,9 +16,9 @@ import com.ecodrive.app.model.RunStatus
 import kotlin.math.min
 
 /**
- * Custom Canvas renderer for the Android Auto car screen Surface.
- * Delivers an NFS-inspired, high-contrast dark neon Eco-HUD while respecting
- * visibleArea and stableArea bounds from the car host.
+ * Refined matte OLED digital cluster renderer for Android Auto.
+ * Inspired by Polestar / Porsche Taycan HMI: zero clutter, crisp hairline dividers,
+ * thin Signal Mint Eco-Boost arc, high-contrast tabular digits.
  */
 class NfsHudSurfaceRenderer(
     private val stateProvider: () -> LiveRunState
@@ -31,50 +29,44 @@ class NfsHudSurfaceRenderer(
     private var visibleArea: Rect? = null
     private var stableArea: Rect? = null
     private var isRendering = false
-    private var gridOffset = 0f
 
-    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(40, 0, 229, 255)
-        strokeWidth = 2f
-        style = Paint.Style.STROKE
-    }
-    private val cardFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(215, 13, 21, 34)
+    private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = COLOR_SURFACE
         style = Paint.Style.FILL
     }
-    private val cardStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(140, 0, 229, 255)
-        strokeWidth = 2.5f
+    private val hairlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = COLOR_HAIRLINE
+        strokeWidth = 2f
         style = Paint.Style.STROKE
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = COLOR_TEXT_PRIMARY
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+    }
+    private val monoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = COLOR_TEXT_PRIMARY
+        typeface = Typeface.create("monospace", Typeface.BOLD)
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = COLOR_TEXT_MUTED
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
     private val arcTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(80, 255, 255, 255)
-        strokeWidth = 18f
+        color = COLOR_HAIRLINE
+        strokeWidth = 10f
         strokeCap = Paint.Cap.ROUND
         style = Paint.Style.STROKE
     }
     private val arcFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        strokeWidth = 18f
+        strokeWidth = 10f
         strokeCap = Paint.Cap.ROUND
         style = Paint.Style.STROKE
     }
     private val barBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(65, 255, 255, 255)
+        color = COLOR_HAIRLINE
         style = Paint.Style.FILL
     }
     private val barFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
     private val tempRect = RectF()
@@ -127,44 +119,17 @@ class NfsHudSurfaceRenderer(
         } ?: return
 
         try {
-            val state = stateProvider()
-            renderHud(canvas, container.width.toFloat(), container.height.toFloat(), state)
+            renderCluster(canvas, container.width.toFloat(), container.height.toFloat(), stateProvider())
         } finally {
             runCatching { surface.unlockCanvasAndPost(canvas) }
         }
     }
 
-    private fun renderHud(canvas: Canvas, width: Float, height: Float, state: LiveRunState) {
-        // 1. Background gradient
-        bgPaint.shader = LinearGradient(
-            0f, 0f, 0f, height,
-            COLOR_BG_TOP, COLOR_BG_BOTTOM,
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(0f, 0f, width, height, bgPaint)
+    private fun renderCluster(canvas: Canvas, width: Float, height: Float, state: LiveRunState) {
+        canvas.drawColor(COLOR_VOID)
 
-        // 2. Subtle animated NFS horizon grid
-        val speedFactor = if (state.status == RunStatus.ACTIVE) (state.speedKmh / 60f).coerceIn(0.2f, 2.2f) else 0.15f
-        gridOffset = (gridOffset + speedFactor * 3.5f) % 48f
-        val horizonY = height * 0.62f
-        val centerX = width * 0.5f
-
-        gridPaint.color = Color.argb(38, 0, 229, 255)
-        for (i in -6..6) {
-            val bottomX = centerX + i * (width / 6.5f)
-            canvas.drawLine(centerX + i * 24f, horizonY, bottomX, height, gridPaint)
-        }
-        var y = horizonY + gridOffset
-        while (y < height) {
-            val alpha = (((y - horizonY) / (height - horizonY)) * 60f).toInt().coerceIn(8, 60)
-            gridPaint.color = Color.argb(alpha, 0, 229, 255)
-            canvas.drawLine(0f, y, width, y, gridPaint)
-            y += 48f
-        }
-
-        // Compute safe drawing bounds respecting Car host chrome
         val area = stableArea ?: visibleArea ?: Rect(0, 0, width.toInt(), height.toInt())
-        val pad = min(area.width(), area.height()) * 0.045f
+        val pad = min(area.width(), area.height()) * 0.05f
         val left = area.left + pad
         val top = area.top + pad
         val right = area.right - pad
@@ -172,177 +137,132 @@ class NfsHudSurfaceRenderer(
         val safeW = (right - left).coerceAtLeast(240f)
         val safeH = (bottom - top).coerceAtLeast(180f)
 
-        val accentColor = when (state.feedback) {
+        val accent = when (state.feedback) {
             FeedbackEvent.HARSH_BRAKE, FeedbackEvent.HARD_LAUNCH -> COLOR_CORAL
-            FeedbackEvent.BOOST_READY -> COLOR_EMERALD
-            FeedbackEvent.GREEN_WAVE, FeedbackEvent.GENTLE_BRAKE -> COLOR_CYAN
-            FeedbackEvent.NONE -> if (state.ecoBoostPct >= 75f) COLOR_EMERALD else COLOR_CYAN
+            else -> COLOR_MINT
         }
 
-        // 3. Top Header Row: Brand/Mode Badge (Left) + Live Rank Card (Right)
-        val modeText = when {
-            state.status == RunStatus.ACTIVE && state.isDemoMode -> "ECODRIVE  •  DEMO RUN"
-            state.status == RunStatus.ACTIVE -> "ECODRIVE  •  LIVE"
-            state.status == RunStatus.FINISHED -> "RUN COMPLETE"
-            else -> "ECODRIVE  •  READY"
+        // Top subtle status line
+        val mode = when {
+            state.status == RunStatus.ACTIVE && state.isDemoMode -> "ECODRIVE  ·  DEMO"
+            state.status == RunStatus.ACTIVE -> "ECODRIVE  ·  LIVE"
+            else -> "ECODRIVE"
         }
-        pillPaint.color = Color.argb(200, 14, 24, 38)
-        tempRect.set(left, top, left + safeW * 0.36f, top + 46f)
-        canvas.drawRoundRect(tempRect, 23f, 23f, pillPaint)
-        cardStrokePaint.color = accentColor
-        canvas.drawRoundRect(tempRect, 23f, 23f, cardStrokePaint)
-
-        labelPaint.textSize = (safeH * 0.042f).coerceIn(14f, 24f)
-        labelPaint.color = accentColor
-        labelPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText(modeText, tempRect.centerX(), tempRect.centerY() + labelPaint.textSize * 0.34f, labelPaint)
-
-        // Top-right Rank card
-        val rankCardW = (safeW * 0.34f).coerceIn(170f, 340f)
-        val rankCardH = (safeH * 0.24f).coerceIn(78f, 128f)
-        tempRect.set(right - rankCardW, top, right, top + rankCardH)
-        canvas.drawRoundRect(tempRect, 20f, 20f, cardFillPaint)
-        cardStrokePaint.color = if (state.currentRank <= 3) COLOR_EMERALD else COLOR_CYAN
-        canvas.drawRoundRect(tempRect, 20f, 20f, cardStrokePaint)
-
-        labelPaint.textSize = (rankCardH * 0.19f).coerceIn(12f, 20f)
+        labelPaint.textSize = (safeH * 0.042f).coerceIn(13f, 22f)
         labelPaint.color = COLOR_TEXT_MUTED
         labelPaint.textAlign = Paint.Align.LEFT
-        canvas.drawText("IRL RANK", tempRect.left + 20f, tempRect.top + rankCardH * 0.28f, labelPaint)
+        canvas.drawText(mode, left, top + labelPaint.textSize, labelPaint)
 
-        textPaint.textSize = (rankCardH * 0.48f).coerceIn(28f, 56f)
-        textPaint.color = if (state.currentRank <= 3) COLOR_EMERALD else COLOR_TEXT_PRIMARY
-        textPaint.textAlign = Paint.Align.LEFT
-        canvas.drawText("#${state.currentRank}", tempRect.left + 20f, tempRect.top + rankCardH * 0.72f, textPaint)
-
-        labelPaint.textSize = (rankCardH * 0.22f).coerceIn(12f, 22f)
-        labelPaint.color = COLOR_TEXT_MUTED
-        labelPaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("/ ${state.totalDrivers}", tempRect.right - 20f, tempRect.top + rankCardH * 0.68f, labelPaint)
+        // Top-right Rank indicator
+        monoPaint.textSize = (safeH * 0.095f).coerceIn(22f, 44f)
+        monoPaint.color = if (state.currentRank <= 3) COLOR_MINT else COLOR_TEXT_PRIMARY
+        monoPaint.textAlign = Paint.Align.RIGHT
+        canvas.drawText("#${state.currentRank}/${state.totalDrivers}", right, top + monoPaint.textSize * 0.85f, monoPaint)
 
         val gapLabel = if (state.gapToNextRival > 0) {
             "-${state.gapToNextRival} PTS TO ${state.nextRivalCallsign}"
         } else {
-            "P1 LEADER!"
+            "LEADING"
         }
-        labelPaint.textSize = (rankCardH * 0.17f).coerceIn(11f, 18f)
-        labelPaint.color = if (state.gapToNextRival == 0) COLOR_EMERALD else COLOR_AMBER
-        labelPaint.textAlign = Paint.Align.LEFT
-        canvas.drawText(gapLabel, tempRect.left + 20f, tempRect.bottom - 14f, labelPaint)
+        labelPaint.textSize = (safeH * 0.038f).coerceIn(12f, 19f)
+        labelPaint.color = if (state.gapToNextRival > 0) COLOR_AMBER else COLOR_MINT
+        labelPaint.textAlign = Paint.Align.RIGHT
+        canvas.drawText(gapLabel, right, top + monoPaint.textSize + labelPaint.textSize + 6f, labelPaint)
 
-        // 4. Left Hero Score + Combo Multiplier
-        val heroCenterY = top + safeH * 0.44f
-        labelPaint.textSize = (safeH * 0.045f).coerceIn(14f, 24f)
+        // Left: Eco Score + Multiplier
+        val midY = top + safeH * 0.48f
+        labelPaint.textSize = (safeH * 0.04f).coerceIn(12f, 20f)
         labelPaint.color = COLOR_TEXT_MUTED
         labelPaint.textAlign = Paint.Align.LEFT
-        canvas.drawText("ECO SCORE", left + 8f, heroCenterY - safeH * 0.11f, labelPaint)
+        canvas.drawText("ECO SCORE", left, midY - safeH * 0.14f, labelPaint)
 
-        textPaint.textSize = (safeH * 0.22f).coerceIn(52f, 118f)
-        textPaint.color = COLOR_TEXT_PRIMARY
-        textPaint.textAlign = Paint.Align.LEFT
-        canvas.drawText(state.score.toString(), left + 6f, heroCenterY + safeH * 0.06f, textPaint)
+        monoPaint.textSize = (safeH * 0.22f).coerceIn(48f, 112f)
+        monoPaint.color = COLOR_TEXT_PRIMARY
+        monoPaint.textAlign = Paint.Align.LEFT
+        canvas.drawText("%,d".format(state.score), left, midY + safeH * 0.06f, monoPaint)
 
-        // Combo pill right below score
-        val comboText = String.format("COMBO x%.1f", state.comboMultiplier)
-        val comboW = (safeW * 0.24f).coerceIn(140f, 240f)
-        val comboTop = heroCenterY + safeH * 0.11f
-        tempRect.set(left + 6f, comboTop, left + 6f + comboW, comboTop + 44f)
-        pillPaint.color = Color.argb(60, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-        canvas.drawRoundRect(tempRect, 14f, 14f, pillPaint)
-        cardStrokePaint.color = accentColor
-        canvas.drawRoundRect(tempRect, 14f, 14f, cardStrokePaint)
-
-        textPaint.textSize = (safeH * 0.048f).coerceIn(15f, 26f)
-        textPaint.color = accentColor
-        textPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText(comboText, tempRect.centerX(), tempRect.centerY() + textPaint.textSize * 0.34f, textPaint)
-
-        // Live event feedback chip next to combo
-        if (state.feedback != FeedbackEvent.NONE) {
-            val fbX = tempRect.right + 18f
-            labelPaint.textSize = (safeH * 0.046f).coerceIn(14f, 24f)
-            labelPaint.color = accentColor
-            labelPaint.textAlign = Paint.Align.LEFT
-            canvas.drawText(state.feedback.label, fbX, tempRect.centerY() + labelPaint.textSize * 0.34f, labelPaint)
+        val subText = if (state.feedback != FeedbackEvent.NONE) {
+            String.format("x%.1f  ·  %s", state.comboMultiplier, state.feedback.label)
+        } else {
+            String.format("x%.1f  ·  BOOST %d%%", state.comboMultiplier, state.ecoBoostPct.toInt())
         }
+        labelPaint.textSize = (safeH * 0.048f).coerceIn(14f, 24f)
+        labelPaint.color = accent
+        canvas.drawText(subText, left, midY + safeH * 0.16f, labelPaint)
 
-        // 5. Right Eco-Boost Radial Arc Gauge
-        val gaugeRadius = (min(safeW * 0.16f, safeH * 0.25f)).coerceIn(58f, 128f)
-        val gaugeCx = right - gaugeRadius - 24f
-        val gaugeCy = top + safeH * 0.54f
-        tempRect.set(gaugeCx - gaugeRadius, gaugeCy - gaugeRadius, gaugeCx + gaugeRadius, gaugeCy + gaugeRadius)
+        // Right: Thin calibrated speed + boost ring
+        val radius = min(safeW * 0.16f, safeH * 0.24f).coerceIn(56f, 120f)
+        val cx = right - radius - 16f
+        val cy = midY
+        tempRect.set(cx - radius, cy - radius, cx + radius, cy + radius)
+        canvas.drawArc(tempRect, 140f, 260f, false, arcTrackPaint)
+        val sweep = (state.ecoBoostPct / 100f).coerceIn(0f, 1f) * 260f
+        arcFillPaint.color = accent
+        canvas.drawArc(tempRect, 140f, sweep, false, arcFillPaint)
 
-        canvas.drawArc(tempRect, 135f, 270f, false, arcTrackPaint)
-        val sweep = (state.ecoBoostPct / 100f).coerceIn(0f, 1f) * 270f
-        arcFillPaint.color = accentColor
-        canvas.drawArc(tempRect, 135f, sweep, false, arcFillPaint)
+        monoPaint.textSize = (radius * 0.56f).coerceIn(24f, 58f)
+        monoPaint.color = COLOR_TEXT_PRIMARY
+        monoPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("${state.speedKmh.toInt()}", cx, cy + monoPaint.textSize * 0.22f, monoPaint)
 
-        textPaint.textSize = (gaugeRadius * 0.44f).coerceIn(22f, 52f)
-        textPaint.color = COLOR_TEXT_PRIMARY
-        textPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText("${state.speedKmh.toInt()}", gaugeCx, gaugeCy + textPaint.textSize * 0.22f, textPaint)
-
-        labelPaint.textSize = (gaugeRadius * 0.18f).coerceIn(11f, 20f)
+        labelPaint.textSize = (radius * 0.18f).coerceIn(11f, 18f)
         labelPaint.color = COLOR_TEXT_MUTED
-        canvas.drawText("KM/H", gaugeCx, gaugeCy + gaugeRadius * 0.44f, labelPaint)
+        labelPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("KM/H", cx, cy + radius * 0.45f, labelPaint)
 
-        labelPaint.color = accentColor
-        canvas.drawText("BOOST ${state.ecoBoostPct.toInt()}%", gaugeCx, gaugeCy + gaugeRadius * 0.78f, labelPaint)
-
-        // 6. Bottom Telemetry Bar
-        val barH = (safeH * 0.16f).coerceIn(56f, 84f)
-        val barTop = bottom - barH
-        tempRect.set(left, barTop, right, bottom)
-        canvas.drawRoundRect(tempRect, 18f, 18f, cardFillPaint)
-        cardStrokePaint.color = Color.argb(95, 0, 229, 255)
-        canvas.drawRoundRect(tempRect, 18f, 18f, cardStrokePaint)
+        // Clean single-row matte bottom telemetry strip
+        val stripH = (safeH * 0.14f).coerceIn(48f, 72f)
+        val stripTop = bottom - stripH
+        tempRect.set(left, stripTop, right, bottom)
+        canvas.drawRoundRect(tempRect, 16f, 16f, cardPaint)
+        canvas.drawRoundRect(tempRect, 16f, 16f, hairlinePaint)
 
         val cellW = (right - left) / 3f
-        drawMetricBar(canvas, left + 20f, barTop, cellW - 36f, barH, "SMOOTH", state.smoothnessPct, COLOR_CYAN)
-        drawMetricBar(canvas, left + cellW + 16f, barTop, cellW - 36f, barH, "BRAKE", state.brakingPct, COLOR_EMERALD)
-        drawMetricBar(canvas, left + cellW * 2f + 16f, barTop, cellW - 36f, barH, "STEADY", state.consistencyPct, COLOR_AMBER)
+        drawBarCell(canvas, left + 20f, stripTop, cellW - 40f, stripH, "SMOOTH", state.smoothnessPct, accent)
+        drawBarCell(canvas, left + cellW + 20f, stripTop, cellW - 40f, stripH, "BRAKE", state.brakingPct, accent)
+        drawBarCell(canvas, left + cellW * 2f + 20f, stripTop, cellW - 40f, stripH, "STEADY", state.consistencyPct, accent)
     }
 
-    private fun drawMetricBar(
+    private fun drawBarCell(
         canvas: Canvas,
         x: Float,
         top: Float,
-        width: Float,
-        height: Float,
+        w: Float,
+        h: Float,
         label: String,
         pct: Int,
         color: Int
     ) {
-        val labelY = top + height * 0.38f
-        labelPaint.textSize = (height * 0.24f).coerceIn(11f, 18f)
+        val labelY = top + h * 0.40f
+        labelPaint.textSize = (h * 0.23f).coerceIn(11f, 17f)
         labelPaint.color = COLOR_TEXT_MUTED
         labelPaint.textAlign = Paint.Align.LEFT
         canvas.drawText(label, x, labelY, labelPaint)
 
-        labelPaint.color = color
-        labelPaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("$pct%", x + width, labelY, labelPaint)
+        monoPaint.textSize = (h * 0.25f).coerceIn(12f, 18f)
+        monoPaint.color = COLOR_TEXT_PRIMARY
+        monoPaint.textAlign = Paint.Align.RIGHT
+        canvas.drawText("$pct%", x + w, labelY, monoPaint)
 
-        val trackTop = top + height * 0.56f
-        val trackBottom = trackTop + (height * 0.22f).coerceIn(8f, 16f)
-        tempRect.set(x, trackTop, x + width, trackBottom)
-        canvas.drawRoundRect(tempRect, 8f, 8f, barBgPaint)
+        val trackTop = top + h * 0.62f
+        val trackBottom = trackTop + 6f
+        tempRect.set(x, trackTop, x + w, trackBottom)
+        canvas.drawRoundRect(tempRect, 3f, 3f, barBgPaint)
 
-        val fillW = width * (pct / 100f).coerceIn(0f, 1f)
-        tempRect.set(x, trackTop, x + fillW, trackBottom)
+        tempRect.set(x, trackTop, x + w * (pct / 100f).coerceIn(0f, 1f), trackBottom)
         barFillPaint.color = color
-        canvas.drawRoundRect(tempRect, 8f, 8f, barFillPaint)
+        canvas.drawRoundRect(tempRect, 3f, 3f, barFillPaint)
     }
 
     companion object {
-        private const val FRAME_DELAY_MS = 33L // ~30 fps smooth, battery-friendly
-        private val COLOR_BG_TOP = Color.parseColor("#060A12")
-        private val COLOR_BG_BOTTOM = Color.parseColor("#0C1628")
-        private val COLOR_CYAN = Color.parseColor("#00E5FF")
-        private val COLOR_EMERALD = Color.parseColor("#00E676")
-        private val COLOR_AMBER = Color.parseColor("#FFAB00")
-        private val COLOR_CORAL = Color.parseColor("#FF5252")
-        private val COLOR_TEXT_PRIMARY = Color.parseColor("#F5F9FF")
-        private val COLOR_TEXT_MUTED = Color.parseColor("#8FA3BF")
+        private const val FRAME_DELAY_MS = 33L
+        private val COLOR_VOID = Color.parseColor("#07080A")
+        private val COLOR_SURFACE = Color.parseColor("#101217")
+        private val COLOR_HAIRLINE = Color.parseColor("#20252F")
+        private val COLOR_MINT = Color.parseColor("#2EE59D")
+        private val COLOR_AMBER = Color.parseColor("#FFB547")
+        private val COLOR_CORAL = Color.parseColor("#FF5566")
+        private val COLOR_TEXT_PRIMARY = Color.parseColor("#F6F7F9")
+        private val COLOR_TEXT_MUTED = Color.parseColor("#667085")
     }
 }
