@@ -2,9 +2,11 @@ package com.ecodrive.app.data
 
 import android.content.Context
 import com.ecodrive.app.model.DriverProfile
+import com.ecodrive.app.model.DriveGrade
 import com.ecodrive.app.model.LeaderboardEntry
 import com.ecodrive.app.model.LeaderboardFilter
 import com.ecodrive.app.model.TripRecord
+import com.ecodrive.app.model.TripType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +27,10 @@ interface LeaderboardRepository {
     suspend fun updateProfile(transform: (DriverProfile) -> DriverProfile)
 }
 
+/**
+ * Honest local-first repository.
+ * Shows NO fake AI rivals — only your real Trip History & Personal Bests until friends join.
+ */
 class LocalLeaderboardRepository(context: Context) : LeaderboardRepository {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -39,15 +45,7 @@ class LocalLeaderboardRepository(context: Context) : LeaderboardRepository {
     override val leaderboard: StateFlow<List<LeaderboardEntry>> = _leaderboard.asStateFlow()
 
     override fun getFilteredLeaderboard(filter: LeaderboardFilter): List<LeaderboardEntry> {
-        val base = _leaderboard.value
-        val filtered = when (filter) {
-            LeaderboardFilter.ALL -> base
-            LeaderboardFilter.FRIENDS -> base.filter { it.isFriend || it.isPlayer }
-            LeaderboardFilter.GHOSTS -> base.filter { it.isGhost || it.isPlayer }
-        }
-        return filtered.sortedByDescending { it.bestScore }.mapIndexed { idx, entry ->
-            entry.copy(rank = idx + 1)
-        }
+        return _leaderboard.value
     }
 
     override suspend fun saveTrip(record: TripRecord) {
@@ -75,32 +73,34 @@ class LocalLeaderboardRepository(context: Context) : LeaderboardRepository {
     }
 
     private fun buildLeaderboard(profile: DriverProfile, trips: List<TripRecord>): List<LeaderboardEntry> {
+        if (trips.isEmpty() && profile.bestScore == 0) return emptyList()
         val bestTrip = trips.maxByOrNull { it.score }
-        val playerEntry = LeaderboardEntry(
-            id = PLAYER_ID,
-            callsign = profile.callsign.ifBlank { "PLAYER_1" },
-            carName = profile.carName.ifBlank { "Daily Commuter" },
-            bestScore = profile.bestScore,
-            smoothnessPct = bestTrip?.smoothnessPct ?: 0,
-            brakingPct = bestTrip?.brakingPct ?: 0,
-            consistencyPct = bestTrip?.consistencyPct ?: 0,
-            isFriend = true,
-            isGhost = false,
-            isPlayer = true
+        return listOf(
+            LeaderboardEntry(
+                id = PLAYER_ID,
+                callsign = profile.callsign.ifBlank { "Driver" },
+                carName = profile.carName.ifBlank { "Tata Nexon" },
+                bestScore = profile.bestScore,
+                smoothnessPct = bestTrip?.smoothnessPct ?: 0,
+                brakingPct = bestTrip?.brakingPct ?: 0,
+                consistencyPct = bestTrip?.consistencyPct ?: 0,
+                isFriend = true,
+                isGhost = false,
+                isPlayer = true,
+                rank = 1
+            )
         )
-        return (seededRivals + playerEntry)
-            .sortedByDescending { it.bestScore }
-            .mapIndexed { index, entry -> entry.copy(rank = index + 1) }
     }
 
     private fun loadProfile(): DriverProfile = DriverProfile(
-        callsign = prefs.getString(KEY_CALLSIGN, "PLAYER_1") ?: "PLAYER_1",
-        carName = prefs.getString(KEY_CAR_NAME, "Daily Commuter") ?: "Daily Commuter",
-        totalXp = prefs.getLong(KEY_TOTAL_XP, 1200L),
+        callsign = prefs.getString(KEY_CALLSIGN, "Driver") ?: "Driver",
+        carName = prefs.getString(KEY_CAR_NAME, "Tata Nexon") ?: "Tata Nexon",
+        totalXp = prefs.getLong(KEY_TOTAL_XP, 0L),
         totalRuns = prefs.getInt(KEY_TOTAL_RUNS, 0),
         bestScore = prefs.getInt(KEY_BEST_SCORE, 0),
         demoMode = prefs.getBoolean(KEY_DEMO_MODE, true),
-        targetRivalId = prefs.getString(KEY_TARGET_RIVAL, "rival_viper") ?: "rival_viper"
+        targetRivalId = prefs.getString(KEY_TARGET_RIVAL, "") ?: "",
+        hasSeenIntro = prefs.getBoolean(KEY_SEEN_INTRO, false)
     )
 
     private fun persistProfile(p: DriverProfile) {
@@ -112,6 +112,7 @@ class LocalLeaderboardRepository(context: Context) : LeaderboardRepository {
             .putInt(KEY_BEST_SCORE, p.bestScore)
             .putBoolean(KEY_DEMO_MODE, p.demoMode)
             .putString(KEY_TARGET_RIVAL, p.targetRivalId)
+            .putBoolean(KEY_SEEN_INTRO, p.hasSeenIntro)
             .apply()
     }
 
@@ -121,18 +122,26 @@ class LocalLeaderboardRepository(context: Context) : LeaderboardRepository {
             val arr = JSONArray(raw)
             List(arr.length()) { i ->
                 val obj = arr.getJSONObject(i)
+                val rawScore = obj.getInt("score")
+                // Normalize any pre-redesign unbounded arcade scores cleanly to 0..100
+                val score = rawScore.coerceIn(0, 100)
                 TripRecord(
                     id = obj.getString("id"),
                     timestampMs = obj.getLong("timestampMs"),
-                    score = obj.getInt("score"),
+                    score = score,
+                    grade = obj.optString("grade", DriveGrade.fromScore(score).letter),
+                    tripType = obj.optString("tripType", TripType.COMMUTE.label),
                     distanceKm = obj.getDouble("distanceKm").toFloat(),
                     durationSec = obj.getInt("durationSec"),
-                    maxCombo = obj.getDouble("maxCombo").toFloat(),
+                    harshBrakeCount = obj.optInt("harshBrakeCount", 0),
+                    hardLaunchCount = obj.optInt("hardLaunchCount", 0),
+                    cleanStopCount = obj.optInt("cleanStopCount", 0),
                     smoothnessPct = obj.getInt("smoothnessPct"),
                     brakingPct = obj.getInt("brakingPct"),
                     consistencyPct = obj.getInt("consistencyPct"),
                     finalRank = obj.getInt("finalRank"),
                     xpEarned = obj.getInt("xpEarned"),
+                    coachingTip = obj.optString("coachingTip", ""),
                     isPersonalBest = obj.getBoolean("isPersonalBest"),
                     isDemo = obj.optBoolean("isDemo", true)
                 )
@@ -147,14 +156,19 @@ class LocalLeaderboardRepository(context: Context) : LeaderboardRepository {
                 put("id", t.id)
                 put("timestampMs", t.timestampMs)
                 put("score", t.score)
+                put("grade", t.grade)
+                put("tripType", t.tripType)
                 put("distanceKm", t.distanceKm.toDouble())
                 put("durationSec", t.durationSec)
-                put("maxCombo", t.maxCombo.toDouble())
+                put("harshBrakeCount", t.harshBrakeCount)
+                put("hardLaunchCount", t.hardLaunchCount)
+                put("cleanStopCount", t.cleanStopCount)
                 put("smoothnessPct", t.smoothnessPct)
                 put("brakingPct", t.brakingPct)
                 put("consistencyPct", t.consistencyPct)
                 put("finalRank", t.finalRank)
                 put("xpEarned", t.xpEarned)
+                put("coachingTip", t.coachingTip)
                 put("isPersonalBest", t.isPersonalBest)
                 put("isDemo", t.isDemo)
             })
@@ -172,16 +186,10 @@ class LocalLeaderboardRepository(context: Context) : LeaderboardRepository {
         private const val KEY_BEST_SCORE = "best_score"
         private const val KEY_DEMO_MODE = "demo_mode"
         private const val KEY_TARGET_RIVAL = "target_rival"
+        private const val KEY_SEEN_INTRO = "has_seen_intro"
         private const val KEY_TRIPS = "trip_history_json"
 
-        val seededRivals: List<LeaderboardEntry> = listOf(
-            LeaderboardEntry("rival_viper", "ViperZero", "Ioniq 5", 9840, 96, 95, 97, isFriend = false, isGhost = true),
-            LeaderboardEntry("rival_apex", "ApexEcho", "Civic Hybrid", 8620, 93, 94, 92, isFriend = true, isGhost = true),
-            LeaderboardEntry("rival_neon", "NeonLeaf", "Model 3", 7450, 91, 90, 90, isFriend = true, isGhost = false),
-            LeaderboardEntry("rival_shift", "NightShift", "Corolla Hybrid", 6280, 88, 86, 89, isFriend = false, isGhost = true),
-            LeaderboardEntry("rival_drift", "DriftEco", "Golf GTI", 5110, 84, 83, 85, isFriend = true, isGhost = false),
-            LeaderboardEntry("rival_pulse", "PulseRunner", "Prius Prime", 3890, 80, 82, 79, isFriend = false, isGhost = true),
-            LeaderboardEntry("rival_turbo", "QuietTurbo", "Mazda3", 2450, 76, 75, 78, isFriend = true, isGhost = false)
-        )
+        // Kept empty intentionally: no fake AI rivals shown by default.
+        val seededRivals: List<LeaderboardEntry> = emptyList()
     }
 }

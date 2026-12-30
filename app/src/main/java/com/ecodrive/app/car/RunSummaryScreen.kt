@@ -12,7 +12,7 @@ import com.ecodrive.app.EcoDriveApplication
 import com.ecodrive.app.model.TripRecord
 
 /**
- * Post-run summary screen displayed after finishing a commute/demo run on the car screen.
+ * Clean post-drive report displayed on the Android Auto car screen.
  */
 class RunSummaryScreen(
     carContext: CarContext,
@@ -26,20 +26,20 @@ class RunSummaryScreen(
         val pane = Pane.Builder()
             .addRow(
                 Row.Builder()
-                    .setTitle("Score: ${record.score} PTS  (#${record.finalRank})$pbTag")
-                    .addText("+${record.xpEarned} XP  •  Max Combo x${record.maxCombo}")
+                    .setTitle("Grade ${record.grade}  •  ${record.score}/100$pbTag")
+                    .addText(record.coachingTip.ifBlank { "Smooth drive!" })
                     .build()
             )
             .addRow(
                 Row.Builder()
-                    .setTitle("Eco Breakdown")
-                    .addText("Smooth ${record.smoothnessPct}%  •  Brake ${record.brakingPct}%  •  Steady ${record.consistencyPct}%")
+                    .setTitle("Events")
+                    .addText("${record.harshBrakeCount} hard brake(s)  •  ${record.hardLaunchCount} quick launch(es)")
                     .build()
             )
             .addRow(
                 Row.Builder()
-                    .setTitle("Distance & Time")
-                    .addText(String.format("%.2f km  •  %ds%s", record.distanceKm, record.durationSec, if (record.isDemo) " (Demo)" else ""))
+                    .setTitle("Trip Stats")
+                    .addText(String.format("%.2f km  •  %ds  •  Smoothness %d%%", record.distanceKm, record.durationSec, record.smoothnessPct))
                     .build()
             )
             .addAction(
@@ -54,7 +54,7 @@ class RunSummaryScreen(
             )
             .addAction(
                 Action.Builder()
-                    .setTitle("BOARD")
+                    .setTitle("TRIPS")
                     .setOnClickListener {
                         screenManager.push(LeaderboardScreen(carContext))
                     }
@@ -63,7 +63,7 @@ class RunSummaryScreen(
             .build()
 
         return PaneTemplate.Builder(pane)
-            .setTitle("Run Complete")
+            .setTitle("Trip Complete")
             .setHeaderAction(Action.BACK)
             .build()
     }

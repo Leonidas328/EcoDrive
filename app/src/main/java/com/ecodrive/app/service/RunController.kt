@@ -15,11 +15,10 @@ import com.ecodrive.app.model.LiveRunState
 import com.ecodrive.app.model.RunStatus
 import com.ecodrive.app.model.TelemetrySample
 import com.ecodrive.app.model.TripRecord
+import com.ecodrive.app.model.TripType
 import com.ecodrive.app.scoring.EcoScoringEngine
 import com.ecodrive.app.scoring.SectorSplitEngine
 import com.ecodrive.app.scoring.TelemetrySimulator
-import com.ecodrive.app.telemetry.SimulatedObdAdapter
-import com.ecodrive.app.telemetry.VehicleTelemetryAdapter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -42,7 +41,6 @@ class RunController(
     private val scoringEngine = EcoScoringEngine()
     private val sectorEngine = SectorSplitEngine()
     private val simulator = TelemetrySimulator()
-    private val obdAdapter: VehicleTelemetryAdapter = SimulatedObdAdapter()
 
     private val _runState = MutableStateFlow(
         LiveRunState(isDemoMode = repository.profile.value.demoMode)
@@ -103,7 +101,7 @@ class RunController(
         _runState.value = enrichWithSectorAndObd(base, sample.timestampMs, location.latitude, location.longitude)
     }
 
-    fun startRun() {
+    fun startRun(tripType: TripType = _runState.value.tripType) {
         stopTelemetry()
         val profile = repository.profile.value
         val nowMs = System.currentTimeMillis()
@@ -112,13 +110,26 @@ class RunController(
             nowMs = nowMs,
             isDemoMode = profile.demoMode,
             rivals = repository.leaderboard.value,
-            targetRivalId = profile.targetRivalId
+            targetRivalId = profile.targetRivalId,
+            tripType = tripType
         ).copy(currentSector = 1, totalSectors = sectorEngine.totalSectors)
         if (profile.demoMode) {
             startDemoTelemetry()
         } else {
             startRealTelemetry()
         }
+    }
+
+    fun setTripType(tripType: TripType) {
+        _runState.value = _runState.value.copy(tripType = tripType)
+    }
+
+    fun dismissLastTripReport() {
+        _runState.value = _runState.value.copy(
+            status = RunStatus.IDLE,
+            lastTrip = null,
+            eventMessage = "Tap Start Drive to begin tracking"
+        )
     }
 
     fun finishRun(): TripRecord? {
@@ -195,14 +206,13 @@ class RunController(
         longitude: Double? = null
     ): LiveRunState {
         val completed = sectorEngine.onProgress(state.distanceKm, state.score, latitude, longitude)
-        val obd = if (obdAdapter.isConnected) obdAdapter.pollSnapshot(nowMs) else null
         return state.copy(
             currentSector = sectorEngine.getCurrentSectorIndex(),
             totalSectors = sectorEngine.totalSectors,
             sectorDeltaPts = sectorEngine.liveGhostDelta(),
             lastSectorLabel = completed?.label ?: _runState.value.lastSectorLabel,
-            obdRegenKw = obd?.regenPowerKw,
-            obdBatterySocPct = obd?.batterySocPct
+            obdRegenKw = null,
+            obdBatterySocPct = null
         )
     }
 

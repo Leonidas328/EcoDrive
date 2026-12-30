@@ -7,23 +7,19 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -31,7 +27,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.pager.HorizontalPager
@@ -49,7 +45,6 @@ import com.ecodrive.wear.haptics.EcoHaptics
 
 private object WearPalette {
     val Void = Color(0xFF07080A)
-    val Surface = Color(0xFF101217)
     val Hairline = Color(0xFF20252F)
     val Mint = Color(0xFF2EE59D)
     val Amber = Color(0xFFFFB547)
@@ -72,15 +67,17 @@ fun WearEcoDriveApp(
     }
 
     val accent by animateColorAsState(
-        targetValue = when (state.feedback) {
-            "HARSH_BRAKE", "HARD_LAUNCH" -> WearPalette.Coral
-            else -> WearPalette.Mint
+        targetValue = when {
+            state.feedback == "HARSH_BRAKE" || state.feedback == "HARD_LAUNCH" -> WearPalette.Coral
+            state.score >= 78 -> WearPalette.Mint
+            state.score >= 58 -> WearPalette.Amber
+            else -> WearPalette.Coral
         },
         animationSpec = tween(250),
         label = "watch_accent"
     )
 
-    val pagerState = rememberPagerState(pageCount = { 3 })
+    val pagerState = rememberPagerState(pageCount = { 2 })
 
     MaterialTheme {
         AppScaffold(timeText = { TimeText() }) {
@@ -91,9 +88,8 @@ fun WearEcoDriveApp(
             ) {
                 HorizontalPager(state = pagerState) { page ->
                     when (page) {
-                        0 -> DialPage(state, accent)
-                        1 -> ControlsPage(state, accent, onCommand)
-                        else -> PodiumPage(state)
+                        0 -> ScoreDialPage(state, accent)
+                        else -> ControlsPage(state, accent, onCommand)
                     }
                 }
             }
@@ -102,16 +98,16 @@ fun WearEcoDriveApp(
 }
 
 @Composable
-private fun DialPage(state: WatchHudState, accent: Color) {
+private fun ScoreDialPage(state: WatchHudState, accent: Color) {
     val sweep by animateFloatAsState(
-        targetValue = (state.ecoBoostPct / 100f).coerceIn(0f, 1f) * 260f,
+        targetValue = (state.score / 100f).coerceIn(0f, 1f) * 260f,
         animationSpec = spring(stiffness = Spring.StiffnessLow),
-        label = "watch_sweep"
+        label = "watch_score_sweep"
     )
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
-            val strokeW = 5.dp.toPx()
+            val strokeW = 6.dp.toPx()
             val inset = strokeW / 2f
             val arcSize = Size(size.width - strokeW, size.height - strokeW)
             drawArc(
@@ -138,28 +134,28 @@ private fun DialPage(state: WatchHudState, accent: Color) {
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(horizontal = 24.dp)
         ) {
             Text(
-                text = "#${state.currentRank}/${state.totalDrivers}",
+                text = "GRADE ${state.grade}",
                 fontFamily = FontFamily.Monospace,
-                color = if (state.currentRank <= 3) WearPalette.Mint else WearPalette.TextMuted,
+                color = accent,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "%,d".format(state.score),
+                text = "${state.score}",
                 fontFamily = FontFamily.Monospace,
                 color = WearPalette.TextPrimary,
-                fontSize = 34.sp,
+                fontSize = 44.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "${state.speedKmh.toInt()} km/h · x%.1f".format(state.comboMultiplier),
-                fontFamily = FontFamily.Monospace,
-                color = accent,
+                text = if (state.isActive) "${state.speedKmh.toInt()} km/h · ${state.harshBrakeCount} hard" else if (state.connected) "Synced" else "Open phone app",
+                color = WearPalette.TextMuted,
                 fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -174,28 +170,22 @@ private fun ControlsPage(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            text = if (state.gapToNextRival > 0) "-%,d".format(state.gapToNextRival) else "LEAD",
-            fontFamily = FontFamily.Monospace,
-            color = if (state.gapToNextRival > 0) WearPalette.Amber else WearPalette.Mint,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
+            text = "${state.harshBrakeCount} hard brake(s)",
+            color = if (state.harshBrakeCount > 0) WearPalette.Coral else WearPalette.Mint,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
         )
-        Text(
-            text = if (state.gapToNextRival > 0) "to ${state.nextRivalCallsign}" else state.callsign,
-            color = WearPalette.TextMuted,
-            fontSize = 10.sp
-        )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         Button(
             onClick = {
                 onCommand(if (state.isActive) WearStateRepository.CMD_FINISH else WearStateRepository.CMD_START)
             },
-            modifier = Modifier.fillMaxWidth().height(40.dp),
+            modifier = Modifier.fillMaxWidth().height(42.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = if (state.isActive) WearPalette.Coral else WearPalette.Mint,
                 contentColor = WearPalette.Void
@@ -210,64 +200,14 @@ private fun ControlsPage(
         Spacer(Modifier.height(6.dp))
         OutlinedButton(
             onClick = { onCommand(WearStateRepository.CMD_TOGGLE_DEMO) },
-            modifier = Modifier.fillMaxWidth().height(34.dp)
+            modifier = Modifier.fillMaxWidth().height(36.dp)
         ) {
             Text(
-                text = if (state.isDemoMode) "Demo" else "GPS",
+                text = if (state.isDemoMode) "Mode: Demo" else "Mode: GPS",
                 color = accent,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold
             )
-        }
-    }
-}
-
-@Composable
-private fun PodiumPage(state: WatchHudState) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 22.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Text(
-            "TOP 3",
-            fontFamily = FontFamily.Monospace,
-            color = WearPalette.TextMuted,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold
-        )
-        state.podium.take(3).forEach { entry ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(WearPalette.Surface)
-                    .border(
-                        1.dp,
-                        if (entry.isPlayer) WearPalette.Mint else WearPalette.Hairline,
-                        RoundedCornerShape(10.dp)
-                    )
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    "#${entry.rank} ${entry.callsign}",
-                    color = WearPalette.TextPrimary,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    "%,d".format(entry.score),
-                    fontFamily = FontFamily.Monospace,
-                    color = if (entry.rank == 1) WearPalette.Mint else WearPalette.TextMuted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
         }
     }
 }

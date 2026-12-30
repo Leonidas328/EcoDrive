@@ -3,76 +3,47 @@ package com.ecodrive.app.car
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
-import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import com.ecodrive.app.EcoDriveApplication
-import com.ecodrive.app.model.LeaderboardFilter
 
 /**
- * In-car IRL Leaderboard screen using ListTemplate for universal Android Auto compatibility.
- * Allows filtering between ALL / CREW / GHOSTS and tapping a rival to set them as your target.
+ * Honest in-car Personal Bests list (no fake AI rivals).
  */
 class LeaderboardScreen(carContext: CarContext) : Screen(carContext) {
 
     private val app = carContext.applicationContext as EcoDriveApplication
     private val repository = app.leaderboardRepository
-    private val runController = app.runController
-    private var activeFilter = LeaderboardFilter.ALL
 
     override fun onGetTemplate(): Template {
-        val entries = repository.getFilteredLeaderboard(activeFilter).take(6)
-        val leaderScore = entries.firstOrNull()?.bestScore ?: 0
-        val targetId = repository.profile.value.targetRivalId
-
+        val trips = repository.tripHistory.value.sortedByDescending { it.score }.take(6)
         val listBuilder = ItemList.Builder()
-        entries.forEach { entry ->
-            val gap = leaderScore - entry.bestScore
-            val badge = when {
-                entry.isPlayer -> " [YOU]"
-                entry.id == targetId -> " [TARGET]"
-                entry.isGhost -> " [GHOST]"
-                else -> ""
-            }
-            val gapText = if (gap == 0) "LEADER" else "-$gap pts"
-            val row = Row.Builder()
-                .setTitle("#${entry.rank}  ${entry.callsign}$badge")
-                .addText("${entry.bestScore} PTS  •  $gapText  •  Smooth ${entry.smoothnessPct}%")
-                .setOnClickListener {
-                    if (!entry.isPlayer) {
-                        runController.setTargetRival(entry.id)
-                        invalidate()
-                    }
-                }
-                .build()
-            listBuilder.addItem(row)
-        }
 
-        // ListTemplate ActionStrip allows at most 2 actions (1 titled), so cycle filters with a single button.
-        val nextFilter = when (activeFilter) {
-            LeaderboardFilter.ALL -> LeaderboardFilter.FRIENDS
-            LeaderboardFilter.FRIENDS -> LeaderboardFilter.GHOSTS
-            LeaderboardFilter.GHOSTS -> LeaderboardFilter.ALL
-        }
-        val actionStrip = ActionStrip.Builder()
-            .addAction(
-                Action.Builder()
-                    .setTitle(nextFilter.label)
-                    .setOnClickListener {
-                        activeFilter = nextFilter
-                        invalidate()
-                    }
+        if (trips.isEmpty()) {
+            listBuilder.addItem(
+                Row.Builder()
+                    .setTitle("No trips recorded yet")
+                    .addText("Complete a drive to save your first personal best.")
                     .build()
             )
-            .build()
+        } else {
+            trips.forEachIndexed { idx, trip ->
+                val pb = if (trip.isPersonalBest) " [PB]" else ""
+                listBuilder.addItem(
+                    Row.Builder()
+                        .setTitle("#${idx + 1}  Grade ${trip.grade}  •  ${trip.score}/100$pb")
+                        .addText(String.format("%s  •  %.1f km  •  %d hard brake(s)", trip.tripType, trip.distanceKm, trip.harshBrakeCount))
+                        .build()
+                )
+            }
+        }
 
         return ListTemplate.Builder()
             .setSingleList(listBuilder.build())
-            .setTitle("IRL Leaderboard — ${activeFilter.label}")
+            .setTitle("My Best Drives")
             .setHeaderAction(Action.BACK)
-            .setActionStrip(actionStrip)
             .build()
     }
 }

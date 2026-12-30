@@ -8,39 +8,32 @@ import org.junit.Test
 class WatchHudStateTest {
 
     @Test
-    fun decodesLiveStatePayloadWithPodium() {
+    fun decodesLiveStatePayloadWithGradeAndEvents() {
         val json = """
             {
               "status": "ACTIVE",
-              "score": 4320,
-              "speedKmh": 62.5,
-              "ecoBoostPct": 84.0,
-              "comboMultiplier": 3.2,
-              "currentRank": 4,
-              "totalDrivers": 8,
-              "nextRivalCallsign": "NightShift",
-              "gapToNextRival": 1960,
-              "feedback": "BOOST_READY",
-              "feedbackLabel": "ECO BOOST",
+              "score": 86,
+              "grade": "A",
+              "harshBrakeCount": 1,
+              "speedKmh": 52.5,
+              "ecoBoostPct": 86.0,
+              "comboMultiplier": 1.8,
+              "currentRank": 1,
+              "totalDrivers": 1,
+              "feedback": "HARSH_BRAKE",
+              "feedbackLabel": "Hard brake detected",
               "isDemoMode": true,
-              "callsign": "PLAYER_1",
-              "updatedAtMs": 123456,
-              "podium": [
-                {"rank": 1, "callsign": "ViperZero", "score": 9840, "isPlayer": false},
-                {"rank": 2, "callsign": "ApexEcho", "score": 8620, "isPlayer": false},
-                {"rank": 3, "callsign": "NeonLeaf", "score": 7450, "isPlayer": false}
-              ]
+              "callsign": "Driver",
+              "updatedAtMs": 123456
             }
         """.trimIndent()
 
         val state = WatchHudState.fromJson(json, connected = true)
         assertNotNull(state)
         assertTrue(state!!.isActive)
-        assertEquals(4320, state.score)
-        assertEquals(4, state.currentRank)
-        assertEquals("NightShift", state.nextRivalCallsign)
-        assertEquals("BOOST_READY", state.feedback)
-        assertEquals(3, state.podium.size)
-        assertEquals("ViperZero", state.podium[0].callsign)
+        assertEquals(86, state.score)
+        assertEquals("A", state.grade)
+        assertEquals(1, state.harshBrakeCount)
+        assertEquals("HARSH_BRAKE", state.feedback)
     }
 }
